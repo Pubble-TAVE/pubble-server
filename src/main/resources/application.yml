@@ -1,6 +1,9 @@
 spring:
   application:
     name: pubble-server
+  # 로컬 .env 자동 로드 (파일 없으면 무시, 환경변수가 우선)
+  config:
+    import: optional:file:.env[.properties]
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
