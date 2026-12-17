@@ -39,4 +39,6 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 테스트는 main()을 거치지 않으므로 테스트 JVM 시간대도 KST로 고정
+	systemProperty 'user.timezone', 'Asia/Seoul'
 }
