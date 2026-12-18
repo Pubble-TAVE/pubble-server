@@ -1,5 +1,7 @@
 package com.pubble.pubble_server.domain.meeting.controller;
 
+import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersRequest;
+import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
 import com.pubble.pubble_server.domain.meeting.service.MeetingMemberService;
@@ -62,5 +64,69 @@ class MeetingMemberControllerTest {
                 .andExpect(jsonPath("$.data.members[0].me").doesNotExist())
                 .andExpect(jsonPath("$.data.members[0].addedAt").value("2026-12-15T18:00:00+09:00"))
                 .andExpect(jsonPath("$.data.members[1].isMe").value(false));
+    }
+
+    @Test
+    void 회의_멤버_추가_성공시_201과_추가_결과를_반환한다() throws Exception {
+        given(meetingMemberService.addMeetingMembers(eq(7L), eq(12L), any(AddMeetingMembersRequest.class)))
+                .willReturn(new AddMeetingMembersResponse(12L,
+                        List.of(new AddMeetingMembersResponse.AddedMember(5L, "팀원", MeetingRole.MEMBER, ADDED_AT)),
+                        List.of(8L)));
+
+        mockMvc.perform(post("/api/meetings/12/members")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"memberIds\": [5, 8]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value(201))
+                .andExpect(jsonPath("$.code").value("MEETING_MEMBER_ADD_SUCCESS"))
+                .andExpect(jsonPath("$.data.addedMembers[0].memberId").value(5))
+                .andExpect(jsonPath("$.data.addedMembers[0].role").value("MEMBER"))
+                .andExpect(jsonPath("$.data.addedMembers[0].addedAt").value("2026-12-15T18:00:00+09:00"))
+                .andExpect(jsonPath("$.data.alreadyMemberIds").value(contains(8)));
+    }
+
+    @Test
+    void 회의_멤버_추가_전원이_이미_멤버여도_빈_배열을_포함한다() throws Exception {
+        given(meetingMemberService.addMeetingMembers(eq(7L), eq(12L), any(AddMeetingMembersRequest.class)))
+                .willReturn(new AddMeetingMembersResponse(12L, List.of(), List.of(5L)));
+
+        mockMvc.perform(post("/api/meetings/12/members")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"memberIds\": [5]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.addedMembers").isArray())
+                .andExpect(jsonPath("$.data.addedMembers").isEmpty());
+    }
+
+    @Test
+    void 회의_멤버_추가_memberIds가_빈_배열이면_400() throws Exception {
+        mockMvc.perform(post("/api/meetings/12/members")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"memberIds\": []}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.errors[0].field").value("memberIds"))
+                .andExpect(jsonPath("$.errors[0].reason").value("추가할 회원을 한 명 이상 지정해야 합니다."));
+        verifyNoInteractions(meetingMemberService);
+    }
+
+    @Test
+    void 회의_멤버_추가_memberIds가_없거나_null_원소면_400() throws Exception {
+        mockMvc.perform(post("/api/meetings/12/members")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("memberIds"));
+        mockMvc.perform(post("/api/meetings/12/members")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"memberIds\": [5, null]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value(startsWith("memberIds[1]")));
+        verifyNoInteractions(meetingMemberService);
     }
 }

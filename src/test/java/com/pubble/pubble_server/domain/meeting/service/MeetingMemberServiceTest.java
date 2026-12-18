@@ -1,10 +1,13 @@
 package com.pubble.pubble_server.domain.meeting.service;
 
+import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersRequest;
+import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMemberId;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingRepository;
 import com.pubble.pubble_server.domain.member.entity.Member;
@@ -51,6 +54,10 @@ class MeetingMemberServiceTest {
     private MeetingRepository meetingRepository;
     @Mock
     private MeetingMemberRepository meetingMemberRepository;
+    @Mock
+    private ProjectMemberRepository projectMemberRepository;
+    @Mock
+    private MemberRepository memberRepository;
 
     private MeetingMemberService meetingMemberService;
 
@@ -59,8 +66,8 @@ class MeetingMemberServiceTest {
     // 권한 검사는 실제 MeetingAccessValidator를 쓰고, 그 안의 리포지토리만 mock으로 둔다
     @BeforeEach
     void setUp() {
-        meetingMemberService = new MeetingMemberService(meetingRepository, meetingMemberRepository,
-                new MeetingAccessValidator(meetingMemberRepository));
+        meetingMemberService = new MeetingMemberService(meetingRepository, meetingMemberRepository, projectMemberRepository,
+                memberRepository, new MeetingAccessValidator(meetingMemberRepository));
         Project project = withId(Project.create("프로젝트", NOW), PROJECT_ID);
         meeting = withId(Meeting.start(project, "회의", NOW), MEETING_ID);
     }
@@ -138,6 +145,115 @@ class MeetingMemberServiceTest {
                     .containsExactly(MeetingRole.HOST, MeetingRole.MEMBER);
             assertThat(response.members().get(0).name()).isEqualTo("회원3");
             assertThat(response.members().get(1).addedAt()).isEqualTo(NOW.plusMinutes(1));
+        }
+    }
+
+    @Nested
+    class 회의_멤버_추가 {
+
+        private AddMeetingMembersRequest request(Long... memberIds) {
+            return new AddMeetingMembersRequest(List.of(memberIds));
+        }
+
+        private void givenProjectMembers() {
+            given(projectMemberRepository.findMemberIdsByProjectId(PROJECT_ID))
+                    .willReturn(List.of(HOST_ID, MEMBER_ID, NEW_ID, ANOTHER_NEW_ID));
+        }
+
+        @Test
+        void 회의가_없으면_MEETING_NOT_FOUND() {
+            givenNoMeeting();
+
+            assertErrorCode(() -> meetingMemberService.addMeetingMembers(HOST_ID, MEETING_ID, request(NEW_ID)),
+                    ErrorCode.MEETING_NOT_FOUND);
+        }
+
+        @Test
+        void 회의_멤버가_아니면_MEETING_ACCESS_DENIED() {
+            givenMeeting();
+            givenOutsider();
+
+            assertErrorCode(() -> meetingMemberService.addMeetingMembers(OUTSIDER_ID, MEETING_ID, request(NEW_ID)),
+                    ErrorCode.MEETING_ACCESS_DENIED);
+            verify(meetingMemberRepository, never()).insertMemberIfAbsent(anyLong(), anyLong(), any());
+        }
+
+        @Test
+        void 일반_멤버가_추가하면_MEETING_HOST_ONLY() {
+            givenMeeting();
+            givenMember();
+
+            assertThatThrownBy(() -> meetingMemberService.addMeetingMembers(MEMBER_ID, MEETING_ID, request(NEW_ID)))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("회의 방장만 멤버를 추가할 수 있습니다.")
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEETING_HOST_ONLY);
+            verify(meetingMemberRepository, never()).insertMemberIfAbsent(anyLong(), anyLong(), any());
+        }
+
+        @Test
+        void 팀원이_아닌_회원이_있으면_NOT_PROJECT_MEMBER_INCLUDED이고_아무도_추가하지_않는다() {
+            givenMeeting();
+            givenHost();
+            givenProjectMembers();
+
+            assertThatThrownBy(() -> meetingMemberService.addMeetingMembers(HOST_ID, MEETING_ID, request(NEW_ID, 99L, 99L)))
+                    .isInstanceOf(NotProjectMemberIncludedException.class)
+                    .extracting(e -> ((BusinessException) e).getData())
+                    .isEqualTo(new NotProjectMemberIncludedException.InvalidMemberIds(List.of(99L)));
+            verify(meetingMemberRepository, never()).insertMemberIfAbsent(anyLong(), anyLong(), any());
+        }
+
+        @Test
+        void 새_회원은_addedMembers에_이미_멤버인_회원은_alreadyMemberIds에_담는다() {
+            givenMeeting();
+            givenHost();
+            givenProjectMembers();
+            given(meetingMemberRepository.insertMemberIfAbsent(eq(MEETING_ID), eq(NEW_ID), any())).willReturn(1);
+            given(meetingMemberRepository.insertMemberIfAbsent(eq(MEETING_ID), eq(MEMBER_ID), any())).willReturn(0);
+            given(memberRepository.findAllById(List.of(NEW_ID))).willReturn(List.of(member(NEW_ID)));
+
+            AddMeetingMembersResponse response =
+                    meetingMemberService.addMeetingMembers(HOST_ID, MEETING_ID, request(NEW_ID, MEMBER_ID));
+
+            assertThat(response.meetingId()).isEqualTo(MEETING_ID);
+            assertThat(response.addedMembers()).singleElement().satisfies(added -> {
+                assertThat(added.memberId()).isEqualTo(NEW_ID);
+                assertThat(added.name()).isEqualTo("회원5");
+                assertThat(added.role()).isEqualTo(MeetingRole.MEMBER);
+                assertThat(added.addedAt()).isNotNull();
+            });
+            assertThat(response.alreadyMemberIds()).containsExactly(MEMBER_ID);
+        }
+
+        @Test
+        void 중복_ID는_한_번만_추가를_시도한다() {
+            givenMeeting();
+            givenHost();
+            givenProjectMembers();
+            given(meetingMemberRepository.insertMemberIfAbsent(eq(MEETING_ID), eq(NEW_ID), any())).willReturn(1);
+            given(memberRepository.findAllById(List.of(NEW_ID))).willReturn(List.of(member(NEW_ID)));
+
+            AddMeetingMembersResponse response =
+                    meetingMemberService.addMeetingMembers(HOST_ID, MEETING_ID, request(NEW_ID, NEW_ID));
+
+            verify(meetingMemberRepository, times(1)).insertMemberIfAbsent(eq(MEETING_ID), eq(NEW_ID), any());
+            assertThat(response.addedMembers()).hasSize(1);
+        }
+
+        @Test
+        void 전원이_이미_멤버면_addedMembers는_빈_배열() {
+            givenMeeting();
+            givenHost();
+            givenProjectMembers();
+            given(meetingMemberRepository.insertMemberIfAbsent(eq(MEETING_ID), anyLong(), any())).willReturn(0);
+
+            AddMeetingMembersResponse response =
+                    meetingMemberService.addMeetingMembers(HOST_ID, MEETING_ID, request(MEMBER_ID, HOST_ID));
+
+            assertThat(response.addedMembers()).isEmpty();
+            assertThat(response.alreadyMemberIds()).containsExactly(HOST_ID, MEMBER_ID);
+            verify(memberRepository, never()).findAllById(any());
         }
     }
 }

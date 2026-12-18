@@ -4,9 +4,11 @@ import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMemberId;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -27,4 +29,14 @@ public interface MeetingMemberRepository extends JpaRepository<MeetingMember, Me
                      mm.createdAt, mm.id.memberId
             """)
     List<MeetingMember> findAllWithMemberByMeetingId(@Param("meetingId") Long meetingId);
+
+    // 회의 멤버(MEMBER) 추가. 이미 행이 있으면(동시 요청으로 PK가 겹친 경우 포함) 무시하고 0을 반환한다
+    // 예외 없이 처리해 트랜잭션이 rollback-only가 되지 않게 한다. IGNORE는 다른 오류(FK 등)도 무시하므로 호출 전에 회의·회원을 검증한다
+    @Modifying
+    @Query(value = """
+            insert ignore into mp_meeting_member (meeting_id, member_id, c_date, role)
+            values (:meetingId, :memberId, :now, 'MEMBER')
+            """, nativeQuery = true)
+    int insertMemberIfAbsent(@Param("meetingId") Long meetingId, @Param("memberId") Long memberId,
+                             @Param("now") LocalDateTime now);
 }
