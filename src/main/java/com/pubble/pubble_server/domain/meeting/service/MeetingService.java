@@ -5,6 +5,7 @@ import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.DeleteMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse.MeetingSummary;
@@ -127,6 +128,16 @@ public class MeetingService {
 
         meeting.changeTitle(request.title(), now());
         return UpdateMeetingResponse.of(meeting, memberId);
+    }
+
+    // 회의 삭제(soft delete): 삭제 시각만 기록하고, 이후 조회에서 삭제된 회의는 제외된다
+    @Transactional
+    public DeleteMeetingResponse deleteMeeting(Long memberId, Long meetingId) {
+        Meeting meeting = findActiveMeeting(meetingId);
+        meetingAccessValidator.validateHost(meetingId, memberId, MeetingHostOnlyException::forDelete);
+
+        meeting.delete(now());
+        return DeleteMeetingResponse.from(meeting);
     }
 
     // 방장 외 회의 멤버(MEMBER) 결정: memberIds를 생략하면 프로젝트 팀원 전원, 있으면 중복 제거

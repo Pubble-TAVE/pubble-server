@@ -5,6 +5,7 @@ import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.DeleteMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
@@ -444,6 +445,54 @@ class MeetingServiceTest {
             assertThat(response.title()).isEqualTo("수정된 회의");
             assertThat(response.hostMemberId()).isEqualTo(HOST_ID);
             assertThat(response.updatedAt()).isNotNull();
+        }
+    }
+
+    @Nested
+    class 회의_삭제 {
+
+        @Test
+        void 회의가_없거나_이미_삭제됐으면_MEETING_NOT_FOUND() {
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.empty());
+
+            assertErrorCode(() -> meetingService.deleteMeeting(HOST_ID, MEETING_ID), ErrorCode.MEETING_NOT_FOUND);
+        }
+
+        @Test
+        void 회의_멤버가_아니면_MEETING_ACCESS_DENIED이고_삭제되지_않는다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, OTHER_ID, null);
+
+            assertErrorCode(() -> meetingService.deleteMeeting(OTHER_ID, MEETING_ID), ErrorCode.MEETING_ACCESS_DENIED);
+            assertThat(meeting.getDeletedAt()).isNull();
+        }
+
+        @Test
+        void 일반_회의_멤버면_MEETING_HOST_ONLY이고_삭제되지_않는다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, OTHER_ID, MeetingMember.member(meeting, other, NOW));
+
+            assertThatThrownBy(() -> meetingService.deleteMeeting(OTHER_ID, MEETING_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("회의 방장만 삭제할 수 있습니다.")
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEETING_HOST_ONLY);
+            assertThat(meeting.getDeletedAt()).isNull();
+        }
+
+        @Test
+        void 방장이면_삭제_시각을_기록한다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
+
+            DeleteMeetingResponse response = meetingService.deleteMeeting(HOST_ID, MEETING_ID);
+
+            assertThat(meeting.getDeletedAt()).isNotNull();
+            assertThat(response.meetingId()).isEqualTo(MEETING_ID);
+            assertThat(response.deletedAt()).isEqualTo(meeting.getDeletedAt());
         }
     }
 }

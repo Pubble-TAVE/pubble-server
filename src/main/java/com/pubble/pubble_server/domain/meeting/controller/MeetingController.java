@@ -2,6 +2,7 @@ package com.pubble.pubble_server.domain.meeting.controller;
 
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.DeleteMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
@@ -17,6 +18,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -67,6 +69,14 @@ public class MeetingController {
             @PathVariable Long meetingId,
             @Valid @RequestBody UpdateMeetingRequest request) {
         return respond(SuccessCode.MEETING_UPDATE_SUCCESS, meetingService.updateMeeting(memberId, meetingId, request));
+    }
+
+    @Operation(summary = "회의 삭제", description = "방장이 회의를 삭제한다 (soft delete)")
+    @DeleteMapping("/api/meetings/{meetingId}")
+    public ResponseEntity<ApiResponse<DeleteMeetingResponse>> deleteMeeting(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long meetingId) {
+        return respond(SuccessCode.MEETING_DELETE_SUCCESS, meetingService.deleteMeeting(memberId, meetingId));
     }
 
     private <T> ResponseEntity<ApiResponse<T>> respond(SuccessCode successCode, T data) {
