@@ -1,0 +1,68 @@
+package com.pubble.pubble_server.domain.meeting.repository;
+
+import com.pubble.pubble_server.domain.meeting.entity.Meeting;
+import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
+import com.pubble.pubble_server.domain.meeting.entity.MeetingMemberId;
+import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.member.entity.Member;
+import com.pubble.pubble_server.domain.project.entity.Project;
+import com.pubble.pubble_server.support.TestcontainersConfiguration;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
+import org.springframework.context.annotation.Import;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+// 회의 멤버 커스텀 쿼리(정렬 조회, INSERT IGNORE, 역할 조건 삭제)를 실제 MySQL에서 검증
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import(TestcontainersConfiguration.class)
+class MeetingMemberRepositoryTest {
+
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 19, 14, 0, 0);
+
+    @Autowired
+    private TestEntityManager em;
+    @Autowired
+    private MeetingMemberRepository meetingMemberRepository;
+
+    private Meeting meeting;
+    private Member host;
+
+    @BeforeEach
+    void setUp() {
+        Project project = em.persist(Project.create("프로젝트", NOW));
+        meeting = em.persist(Meeting.start(project, "회의", NOW));
+        host = em.persist(Member.create("host@pubble.com", "방장"));
+    }
+
+    private Member persistMember(String name) {
+        return em.persist(Member.create(name + "@pubble.com", name));
+    }
+
+    @Test
+    void 멤버_목록은_방장_먼저_추가된_순_같으면_회원_ID_순이고_이름을_함께_가져온다() {
+        Member late = persistMember("늦게");
+        Member sameTimeA = persistMember("같은시각A");
+        Member sameTimeB = persistMember("같은시각B");
+        em.persist(MeetingMember.member(meeting, late, NOW.plusMinutes(5)));
+        em.persist(MeetingMember.member(meeting, sameTimeB, NOW.plusMinutes(1)));
+        em.persist(MeetingMember.member(meeting, sameTimeA, NOW.plusMinutes(1)));
+        em.persist(MeetingMember.host(meeting, host, NOW.plusMinutes(10)));
+        em.flush();
+        em.clear();
+
+        List<MeetingMember> members = meetingMemberRepository.findAllWithMemberByMeetingId(meeting.getId());
+
+        assertThat(members).extracting(MeetingMember::getMemberId)
+                .containsExactly(host.getId(), sameTimeA.getId(), sameTimeB.getId(), late.getId());
+        assertThat(members.get(0).getMember().getName()).isEqualTo("방장");
+    }
+}
