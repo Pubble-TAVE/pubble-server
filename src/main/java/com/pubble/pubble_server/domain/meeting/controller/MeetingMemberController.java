@@ -1,5 +1,7 @@
 package com.pubble.pubble_server.domain.meeting.controller;
 
+import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersRequest;
+import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.service.MeetingMemberService;
 import com.pubble.pubble_server.global.auth.CurrentMemberId;
@@ -7,10 +9,13 @@ import com.pubble.pubble_server.global.response.ApiResponse;
 import com.pubble.pubble_server.global.response.SuccessCode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 // 회의 멤버 API. 인증(401)을 먼저 검사하도록 @CurrentMemberId를 첫 번째 파라미터로 둔다
@@ -27,6 +32,15 @@ public class MeetingMemberController {
             @CurrentMemberId Long memberId,
             @PathVariable Long meetingId) {
         return respond(SuccessCode.MEETING_MEMBER_LIST_READ_SUCCESS, meetingMemberService.getMeetingMembers(memberId, meetingId));
+    }
+
+    @Operation(summary = "회의 멤버 추가", description = "방장이 프로젝트 팀원을 회의 멤버로 바로 추가한다. 이미 멤버인 회원은 alreadyMemberIds로 돌려준다")
+    @PostMapping("/api/meetings/{meetingId}/members")
+    public ResponseEntity<ApiResponse<AddMeetingMembersResponse>> addMeetingMembers(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long meetingId,
+            @Valid @RequestBody AddMeetingMembersRequest request) {
+        return respond(SuccessCode.MEETING_MEMBER_ADD_SUCCESS, meetingMemberService.addMeetingMembers(memberId, meetingId, request));
     }
 
     private <T> ResponseEntity<ApiResponse<T>> respond(SuccessCode successCode, T data) {

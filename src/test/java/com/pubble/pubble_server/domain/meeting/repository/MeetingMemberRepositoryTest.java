@@ -65,4 +65,25 @@ class MeetingMemberRepositoryTest {
                 .containsExactly(host.getId(), sameTimeA.getId(), sameTimeB.getId(), late.getId());
         assertThat(members.get(0).getMember().getName()).isEqualTo("방장");
     }
+
+    @Test
+    void INSERT_IGNORE는_새_행이면_1_이미_있으면_0을_반환하고_기존_행을_바꾸지_않는다() {
+        Member newbie = persistMember("신규");
+        em.persist(MeetingMember.host(meeting, host, NOW));
+        em.flush();
+
+        int first = meetingMemberRepository.insertMemberIfAbsent(meeting.getId(), newbie.getId(), NOW);
+        int second = meetingMemberRepository.insertMemberIfAbsent(meeting.getId(), newbie.getId(), NOW.plusMinutes(1));
+        int hostAgain = meetingMemberRepository.insertMemberIfAbsent(meeting.getId(), host.getId(), NOW.plusMinutes(1));
+        em.clear();
+
+        assertThat(first).isEqualTo(1);
+        assertThat(second).isZero();
+        assertThat(hostAgain).isZero();
+        MeetingMember inserted = meetingMemberRepository.findById(new MeetingMemberId(meeting.getId(), newbie.getId())).orElseThrow();
+        assertThat(inserted.getRole()).isEqualTo(MeetingRole.MEMBER);
+        assertThat(inserted.getCreatedAt()).isEqualTo(NOW);
+        assertThat(meetingMemberRepository.findById(new MeetingMemberId(meeting.getId(), host.getId())).orElseThrow().getRole())
+                .isEqualTo(MeetingRole.HOST);
+    }
 }

@@ -14,7 +14,8 @@ public enum SuccessCode {
     MEETING_READ_SUCCESS(HttpStatus.OK, "회의 조회에 성공했습니다."),
     MEETING_UPDATE_SUCCESS(HttpStatus.OK, "회의가 수정되었습니다."),
     MEETING_DELETE_SUCCESS(HttpStatus.OK, "회의가 삭제되었습니다."),
-    MEETING_MEMBER_LIST_READ_SUCCESS(HttpStatus.OK, "회의 멤버 목록 조회에 성공했습니다.");
+    MEETING_MEMBER_LIST_READ_SUCCESS(HttpStatus.OK, "회의 멤버 목록 조회에 성공했습니다."),
+    MEETING_MEMBER_ADD_SUCCESS(HttpStatus.CREATED, "회의 멤버가 추가되었습니다.");
 
     private final HttpStatus status;
     private final String message;
