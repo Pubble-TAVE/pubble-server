@@ -5,11 +5,13 @@ import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse.MeetingSummary;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingNotFoundException;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingRepository;
@@ -47,6 +49,7 @@ public class MeetingService {
     private final MeetingRepository meetingRepository;
     private final MeetingMemberRepository meetingMemberRepository;
     private final AgendaRepository agendaRepository;
+    private final MeetingAccessValidator meetingAccessValidator;
 
     // 회의 생성: 프로젝트 확인 → 멤버 확인 → 회의 멤버 결정·검증 → 회의·방장·멤버·첫 안건을 한 트랜잭션으로 저장
     // 회의 멤버 검증을 저장보다 먼저 해서, 팀원이 아닌 회원이 있으면 아무것도 저장하지 않는다
@@ -95,6 +98,20 @@ public class MeetingService {
         return new MeetingListResponse(summaries, hasNext, nextCursor);
     }
 
+    // 회의 조회(입장): 회의를 먼저 찾은 뒤 회의 멤버인지 확인. 같은 프로젝트 팀원이어도 회의 멤버가 아니면 볼 수 없다
+    public MeetingDetailResponse getMeeting(Long memberId, Long meetingId) {
+        Meeting meeting = findActiveMeeting(meetingId);
+        MeetingMember me = meetingAccessValidator.validateMember(meetingId, memberId);
+
+        Long hostMemberId = meetingMemberRepository.findFirstByIdMeetingIdAndRole(meetingId, MeetingRole.HOST)
+                .map(MeetingMember::getMemberId)
+                .orElse(null);
+        Agenda currentAgenda = agendaRepository.findFirstByMeeting_IdAndStatusOrderByIdAsc(meetingId, AgendaStatus.IN_PROGRESS)
+                .orElse(null);
+
+        return MeetingDetailResponse.of(meeting, hostMemberId, me.getLastReadMessageId(), me.getRole(), currentAgenda);
+    }
+
     // 방장 외 회의 멤버(MEMBER) 결정: memberIds를 생략하면 프로젝트 팀원 전원, 있으면 중복 제거
     // 요청자는 방장으로 따로 저장하므로 뺀다. 팀원이 아닌 ID가 하나라도 있으면 NOT_PROJECT_MEMBER_INCLUDED
     private List<Long> resolveParticipantIds(Long projectId, Long requesterId, List<Long> memberIds) {
@@ -126,6 +143,11 @@ public class MeetingService {
 
     private boolean isProjectMember(Long projectId, Long memberId) {
         return projectMemberRepository.existsById(new ProjectMemberId(projectId, memberId));
+    }
+
+    private Meeting findActiveMeeting(Long meetingId) {
+        return meetingRepository.findByIdAndDeletedAtIsNull(meetingId)
+                .orElseThrow(MeetingNotFoundException::new);
     }
 
     // DB 컬럼이 초 단위 DATETIME이라 앱에서도 초 단위로 맞춘다 (MySQL 반올림으로 응답과 저장값이 어긋나는 것 방지)

@@ -5,6 +5,7 @@ import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
@@ -72,13 +73,17 @@ class MeetingServiceTest {
 
     private Project project;
     private Member host;
+    private Member other;
 
+    // 권한 검사는 실제 MeetingAccessValidator를 쓰고, 그 안의 리포지토리만 mock으로 둔다
     @BeforeEach
     void setUp() {
         meetingService = new MeetingService(projectRepository, projectMemberRepository, memberRepository,
-                meetingRepository, meetingMemberRepository, agendaRepository);
+                meetingRepository, meetingMemberRepository, agendaRepository,
+                new MeetingAccessValidator(meetingMemberRepository));
         project = withId(Project.create("프로젝트", NOW), PROJECT_ID);
         host = withId(Member.create("host@pubble.com", "방장"), HOST_ID);
+        other = withId(Member.create("other@pubble.com", "팀원"), OTHER_ID);
     }
 
     private static <T> T withId(T entity, Long id) {
@@ -92,6 +97,11 @@ class MeetingServiceTest {
 
     private void givenProjectMember(Long memberId, boolean member) {
         given(projectMemberRepository.existsById(new ProjectMemberId(PROJECT_ID, memberId))).willReturn(member);
+    }
+
+    private void givenMeetingMember(Long meetingId, Long memberId, MeetingMember meetingMember) {
+        given(meetingMemberRepository.findById(new MeetingMemberId(meetingId, memberId)))
+                .willReturn(Optional.ofNullable(meetingMember));
     }
 
     private static void assertErrorCode(Runnable call, ErrorCode errorCode) {
@@ -303,6 +313,66 @@ class MeetingServiceTest {
             assertThat(response.meetings()).isEmpty();
             assertThat(response.hasNext()).isFalse();
             assertThat(response.nextCursor()).isNull();
+        }
+    }
+
+    @Nested
+    class 회의_조회 {
+
+        @Test
+        void 회의가_없거나_삭제됐으면_MEETING_NOT_FOUND() {
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.empty());
+
+            assertErrorCode(() -> meetingService.getMeeting(HOST_ID, MEETING_ID), ErrorCode.MEETING_NOT_FOUND);
+        }
+
+        @Test
+        void 같은_프로젝트_팀원이어도_회의_멤버가_아니면_MEETING_ACCESS_DENIED() {
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting(MEETING_ID)));
+            givenMeetingMember(MEETING_ID, OTHER_ID, null);
+
+            assertErrorCode(() -> meetingService.getMeeting(OTHER_ID, MEETING_ID), ErrorCode.MEETING_ACCESS_DENIED);
+            verify(projectMemberRepository, never()).existsById(any());
+        }
+
+        @Test
+        void 방장이_조회하면_myRole은_HOST이고_진행_중_안건을_포함한다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
+            given(meetingMemberRepository.findFirstByIdMeetingIdAndRole(MEETING_ID, MeetingRole.HOST))
+                    .willReturn(Optional.of(MeetingMember.host(meeting, host, NOW)));
+            given(agendaRepository.findFirstByMeeting_IdAndStatusOrderByIdAsc(MEETING_ID, AgendaStatus.IN_PROGRESS))
+                    .willReturn(Optional.of(withId(Agenda.startFirst(meeting, "안건", NOW), 5L)));
+
+            MeetingDetailResponse response = meetingService.getMeeting(HOST_ID, MEETING_ID);
+
+            assertThat(response.myRole()).isEqualTo(MeetingRole.HOST);
+            assertThat(response.hostMemberId()).isEqualTo(HOST_ID);
+            assertThat(response.projectId()).isEqualTo(PROJECT_ID);
+            assertThat(response.lastReadMessageId()).isNull();
+            assertThat(response.endedAt()).isNull();
+            assertThat(response.currentAgenda().agendaId()).isEqualTo(5L);
+        }
+
+        @Test
+        void 일반_회의_멤버가_조회하면_myRole은_MEMBER이고_안건이_없으면_null() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            MeetingMember me = MeetingMember.member(meeting, other, NOW);
+            ReflectionTestUtils.setField(me, "lastReadMessageId", 77L);
+            givenMeetingMember(MEETING_ID, OTHER_ID, me);
+            given(meetingMemberRepository.findFirstByIdMeetingIdAndRole(MEETING_ID, MeetingRole.HOST))
+                    .willReturn(Optional.of(MeetingMember.host(meeting, host, NOW)));
+            given(agendaRepository.findFirstByMeeting_IdAndStatusOrderByIdAsc(MEETING_ID, AgendaStatus.IN_PROGRESS))
+                    .willReturn(Optional.empty());
+
+            MeetingDetailResponse response = meetingService.getMeeting(OTHER_ID, MEETING_ID);
+
+            assertThat(response.myRole()).isEqualTo(MeetingRole.MEMBER);
+            assertThat(response.hostMemberId()).isEqualTo(HOST_ID);
+            assertThat(response.lastReadMessageId()).isEqualTo(77L);
+            assertThat(response.currentAgenda()).isNull();
         }
     }
 }
