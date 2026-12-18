@@ -6,6 +6,7 @@ import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
+import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingRepository;
 import com.pubble.pubble_server.domain.member.entity.Member;
@@ -22,7 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 // 회의 생성·조회·수정·삭제
 @Service
@@ -37,19 +40,42 @@ public class MeetingService {
     private final MeetingMemberRepository meetingMemberRepository;
     private final AgendaRepository agendaRepository;
 
-    // 회의 생성: 프로젝트 확인 → 멤버 확인 → 회의·방장·첫 안건을 한 트랜잭션으로 저장
+    // 회의 생성: 프로젝트 확인 → 멤버 확인 → 회의 멤버 결정·검증 → 회의·방장·멤버·첫 안건을 한 트랜잭션으로 저장
+    // 회의 멤버 검증을 저장보다 먼저 해서, 팀원이 아닌 회원이 있으면 아무것도 저장하지 않는다
     @Transactional
     public CreateMeetingResponse createMeeting(Long memberId, Long projectId, CreateMeetingRequest request) {
         Project project = findActiveProject(projectId);
         validateProjectMember(projectId, memberId);
+        List<Long> participantIds = resolveParticipantIds(projectId, memberId, request.memberIds());
 
         LocalDateTime now = now();
         Meeting meeting = meetingRepository.save(Meeting.start(project, request.title(), now));
         Member host = memberRepository.getReferenceById(memberId);
         meetingMemberRepository.save(MeetingMember.host(meeting, host, now));
+        meetingMemberRepository.saveAll(participantIds.stream()
+                .map(id -> MeetingMember.member(meeting, memberRepository.getReferenceById(id), now))
+                .toList());
         Agenda agenda = agendaRepository.save(Agenda.startFirst(meeting, request.agenda().title(), now));
 
-        return CreateMeetingResponse.of(meeting, memberId, agenda);
+        return CreateMeetingResponse.of(meeting, memberId, participantIds.size() + 1, agenda);
+    }
+
+    // 방장 외 회의 멤버(MEMBER) 결정: memberIds를 생략하면 프로젝트 팀원 전원, 있으면 중복 제거
+    // 요청자는 방장으로 따로 저장하므로 뺀다. 팀원이 아닌 ID가 하나라도 있으면 NOT_PROJECT_MEMBER_INCLUDED
+    private List<Long> resolveParticipantIds(Long projectId, Long requesterId, List<Long> memberIds) {
+        List<Long> projectMemberIds = projectMemberRepository.findMemberIdsByProjectId(projectId);
+        List<Long> candidates = memberIds == null ? projectMemberIds : memberIds.stream().distinct().toList();
+
+        Set<Long> projectMemberIdSet = new HashSet<>(projectMemberIds);
+        List<Long> invalidMemberIds = candidates.stream()
+                .filter(id -> !projectMemberIdSet.contains(id))
+                .toList();
+        if (!invalidMemberIds.isEmpty()) {
+            throw new NotProjectMemberIncludedException(invalidMemberIds);
+        }
+        return candidates.stream()
+                .filter(id -> !id.equals(requesterId))
+                .toList();
     }
 
     private Project findActiveProject(Long projectId) {

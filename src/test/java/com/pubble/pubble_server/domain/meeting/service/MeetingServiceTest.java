@@ -10,6 +10,7 @@ import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMemberId;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingStatus;
+import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingRepository;
 import com.pubble.pubble_server.domain.member.entity.Member;
@@ -101,19 +102,88 @@ class MeetingServiceTest {
     @Nested
     class 회의_생성 {
 
-        private final CreateMeetingRequest request =
-                new CreateMeetingRequest("12월 2주차 정기 회의", new CreateMeetingRequest.FirstAgenda("MVP 기능 범위 확정"));
+        private static final Long THIRD_ID = 9L;
 
+        private final CreateMeetingRequest request = request(null);
+
+        private CreateMeetingRequest request(List<Long> memberIds) {
+            return new CreateMeetingRequest("12월 2주차 정기 회의", memberIds, new CreateMeetingRequest.FirstAgenda("MVP 기능 범위 확정"));
+        }
+
+        // 프로젝트 팀원: 방장(3), 팀원(4), 팀원(9)
         private void givenCreatableProject() {
             given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.of(project));
             givenProjectMember(HOST_ID, true);
+            given(projectMemberRepository.findMemberIdsByProjectId(PROJECT_ID)).willReturn(List.of(HOST_ID, OTHER_ID, THIRD_ID));
         }
 
         private void givenSavesSucceed() {
-            given(memberRepository.getReferenceById(HOST_ID)).willReturn(host);
+            given(memberRepository.getReferenceById(anyLong()))
+                    .willAnswer(inv -> withId(Member.create("m@pubble.com", "회원"), inv.getArgument(0)));
             given(meetingRepository.save(any(Meeting.class))).willAnswer(inv -> withId(inv.getArgument(0), 12L));
             given(meetingMemberRepository.save(any(MeetingMember.class))).willAnswer(inv -> inv.getArgument(0));
             given(agendaRepository.save(any(Agenda.class))).willAnswer(inv -> withId(inv.getArgument(0), 45L));
+        }
+
+        @SuppressWarnings("unchecked")
+        private List<MeetingMember> savedMembers() {
+            ArgumentCaptor<List<MeetingMember>> captor = ArgumentCaptor.forClass(List.class);
+            verify(meetingMemberRepository).saveAll(captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        void memberIds를_생략하면_프로젝트_팀원_전원이_회의_멤버가_되고_요청자만_HOST() {
+            givenCreatableProject();
+            givenSavesSucceed();
+
+            CreateMeetingResponse response = meetingService.createMeeting(HOST_ID, PROJECT_ID, request(null));
+
+            assertThat(savedMembers()).extracting(MeetingMember::getMemberId).containsExactly(OTHER_ID, THIRD_ID);
+            assertThat(savedMembers()).extracting(MeetingMember::getRole).containsOnly(MeetingRole.MEMBER);
+            assertThat(response.memberCount()).isEqualTo(3);
+        }
+
+        @Test
+        void 요청자가_memberIds에_있거나_중복_ID가_있어도_한_번씩만_저장한다() {
+            givenCreatableProject();
+            givenSavesSucceed();
+
+            CreateMeetingResponse response =
+                    meetingService.createMeeting(HOST_ID, PROJECT_ID, request(List.of(OTHER_ID, HOST_ID, OTHER_ID)));
+
+            ArgumentCaptor<MeetingMember> hostCaptor = ArgumentCaptor.forClass(MeetingMember.class);
+            verify(meetingMemberRepository).save(hostCaptor.capture());
+            assertThat(hostCaptor.getValue().getMemberId()).isEqualTo(HOST_ID);
+            assertThat(hostCaptor.getValue().getRole()).isEqualTo(MeetingRole.HOST);
+            assertThat(savedMembers()).extracting(MeetingMember::getMemberId).containsExactly(OTHER_ID);
+            assertThat(response.memberCount()).isEqualTo(2);
+        }
+
+        @Test
+        void memberIds가_빈_배열이면_요청자만_회의_멤버가_된다() {
+            givenCreatableProject();
+            givenSavesSucceed();
+
+            CreateMeetingResponse response = meetingService.createMeeting(HOST_ID, PROJECT_ID, request(List.of()));
+
+            assertThat(savedMembers()).isEmpty();
+            assertThat(response.memberCount()).isEqualTo(1);
+        }
+
+        @Test
+        void 팀원이_아닌_ID가_있으면_NOT_PROJECT_MEMBER_INCLUDED이고_아무것도_저장하지_않는다() {
+            givenCreatableProject();
+
+            assertThatThrownBy(() -> meetingService.createMeeting(HOST_ID, PROJECT_ID, request(List.of(OTHER_ID, 12L, 13L, 12L))))
+                    .isInstanceOf(NotProjectMemberIncludedException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode(), e -> ((BusinessException) e).getData())
+                    .containsExactly(ErrorCode.NOT_PROJECT_MEMBER_INCLUDED,
+                            new NotProjectMemberIncludedException.InvalidMemberIds(List.of(12L, 13L)));
+            verify(meetingRepository, never()).save(any());
+            verify(meetingMemberRepository, never()).save(any());
+            verify(meetingMemberRepository, never()).saveAll(any());
+            verify(agendaRepository, never()).save(any());
         }
 
         @Test

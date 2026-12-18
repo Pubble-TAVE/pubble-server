@@ -13,17 +13,20 @@ public record CreateMeetingResponse(
         String title,
         Long hostMemberId,
         MeetingStatus status,
+        int memberCount,
         LocalDateTime startedAt,
         AgendaResponse agenda
 ) {
 
-    public static CreateMeetingResponse of(Meeting meeting, Long hostMemberId, Agenda agenda) {
+    // memberCount: 방장을 포함한 회의 멤버 수
+    public static CreateMeetingResponse of(Meeting meeting, Long hostMemberId, int memberCount, Agenda agenda) {
         return new CreateMeetingResponse(
                 meeting.getId(),
                 meeting.getProject().getId(),
                 meeting.getTitle(),
                 hostMemberId,
                 meeting.getStatus(),
+                memberCount,
                 meeting.getCreatedAt(),
                 AgendaResponse.from(agenda)
         );
