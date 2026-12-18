@@ -320,4 +320,52 @@ class MeetingMemberServiceTest {
             verify(meetingMemberRepository).deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER);
         }
     }
+
+    @Nested
+    class 회의_나가기 {
+
+        @Test
+        void 회의가_없으면_MEETING_NOT_FOUND() {
+            givenNoMeeting();
+
+            assertErrorCode(() -> meetingMemberService.leaveMeeting(MEMBER_ID, MEETING_ID), ErrorCode.MEETING_NOT_FOUND);
+        }
+
+        @Test
+        void 회의_멤버가_아니면_MEETING_ACCESS_DENIED() {
+            givenMeeting();
+            givenOutsider();
+
+            assertErrorCode(() -> meetingMemberService.leaveMeeting(OUTSIDER_ID, MEETING_ID), ErrorCode.MEETING_ACCESS_DENIED);
+        }
+
+        @Test
+        void 방장이면_MEETING_HOST_CANNOT_LEAVE() {
+            givenMeeting();
+            givenHost();
+
+            assertErrorCode(() -> meetingMemberService.leaveMeeting(HOST_ID, MEETING_ID), ErrorCode.MEETING_HOST_CANNOT_LEAVE);
+            verify(meetingMemberRepository, never()).deleteMember(anyLong(), anyLong(), any());
+        }
+
+        @Test
+        void 그사이_이미_나가서_삭제된_행이_없으면_MEETING_ACCESS_DENIED() {
+            givenMeeting();
+            givenMember();
+            given(meetingMemberRepository.deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER)).willReturn(0);
+
+            assertErrorCode(() -> meetingMemberService.leaveMeeting(MEMBER_ID, MEETING_ID), ErrorCode.MEETING_ACCESS_DENIED);
+        }
+
+        @Test
+        void 일반_멤버는_회의에서_나간다() {
+            givenMeeting();
+            givenMember();
+            given(meetingMemberRepository.deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER)).willReturn(1);
+
+            meetingMemberService.leaveMeeting(MEMBER_ID, MEETING_ID);
+
+            verify(meetingMemberRepository).deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER);
+        }
+    }
 }
