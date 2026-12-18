@@ -21,9 +21,9 @@ import java.util.List;
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException e) {
+    public ResponseEntity<ApiResponse<Object>> handleBusinessException(BusinessException e) {
         ErrorCode errorCode = e.getErrorCode();
-        return ResponseEntity.status(errorCode.getStatus()).body(ApiResponse.error(errorCode, e.getMessage()));
+        return ResponseEntity.status(errorCode.getStatus()).body(ApiResponse.error(errorCode, e.getMessage(), e.getData()));
     }
 
     // 요청 바디 검증 실패: 필드별 사유를 errors에 담는다
