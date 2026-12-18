@@ -2,6 +2,7 @@ package com.pubble.pubble_server.domain.meeting.controller;
 
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.service.MeetingService;
 import com.pubble.pubble_server.global.auth.CurrentMemberId;
 import com.pubble.pubble_server.global.response.ApiResponse;
@@ -9,11 +10,15 @@ import com.pubble.pubble_server.global.response.SuccessCode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 // 회의 CRUD API. 인증(401)을 먼저 검사하도록 @CurrentMemberId를 첫 번째 파라미터로 둔다
@@ -31,6 +36,16 @@ public class MeetingController {
             @PathVariable Long projectId,
             @Valid @RequestBody CreateMeetingRequest request) {
         return respond(SuccessCode.MEETING_CREATE_SUCCESS, meetingService.createMeeting(memberId, projectId, request));
+    }
+
+    @Operation(summary = "회의 목록 조회", description = "프로젝트의 회의 목록 (진행 중 안건 포함, 최신순, 커서 페이지네이션)")
+    @GetMapping("/api/projects/{projectId}/meetings")
+    public ResponseEntity<ApiResponse<MeetingListResponse>> getMeetings(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long projectId,
+            @RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return respond(SuccessCode.MEETING_LIST_READ_SUCCESS, meetingService.getMeetings(memberId, projectId, cursor, size));
     }
 
     private <T> ResponseEntity<ApiResponse<T>> respond(SuccessCode successCode, T data) {

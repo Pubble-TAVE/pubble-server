@@ -3,6 +3,7 @@ package com.pubble.pubble_server.domain.meeting.controller;
 import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingStatus;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.service.MeetingService;
@@ -151,6 +152,33 @@ class MeetingControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        verifyNoInteractions(meetingService);
+    }
+
+    @Test
+    void 회의_목록은_null_필드도_그대로_포함한다() throws Exception {
+        given(meetingService.getMeetings(7L, 3L, null, 20)).willReturn(new MeetingListResponse(
+                List.of(new MeetingListResponse.MeetingSummary(1L, "회의", MeetingStatus.COMPLETED, 7L, STARTED_AT, null, null, null)),
+                false, null));
+
+        mockMvc.perform(get("/api/projects/3/meetings").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("MEETING_LIST_READ_SUCCESS"))
+                .andExpect(jsonPath("$.data.meetings[0].endedAt").value((Object) null))
+                .andExpect(jsonPath("$.data.meetings[0].currentAgenda").value((Object) null))
+                .andExpect(jsonPath("$.data.meetings[0].unreadCount").value((Object) null))
+                .andExpect(jsonPath("$.data.hasNext").value(false))
+                .andExpect(jsonPath("$.data.nextCursor").value((Object) null));
+    }
+
+    @Test
+    void 회의_목록_size가_범위를_벗어나면_400_INVALID_REQUEST() throws Exception {
+        mockMvc.perform(get("/api/projects/3/meetings").param("size", "51").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.errors").doesNotExist());
+        mockMvc.perform(get("/api/projects/3/meetings").param("size", "0").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isBadRequest());
         verifyNoInteractions(meetingService);
     }
 }

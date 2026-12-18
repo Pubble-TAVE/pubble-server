@@ -5,6 +5,7 @@ import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMemberId;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -228,6 +230,79 @@ class MeetingServiceTest {
             assertThat(response.agenda().agendaId()).isEqualTo(45L);
             assertThat(response.agenda().title()).isEqualTo("MVP 기능 범위 확정");
             assertThat(response.agenda().status()).isEqualTo(AgendaStatus.IN_PROGRESS);
+        }
+    }
+
+    @Nested
+    class 회의_목록_조회 {
+
+        @Test
+        void 프로젝트가_없으면_PROJECT_NOT_FOUND() {
+            given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.empty());
+
+            assertErrorCode(() -> meetingService.getMeetings(HOST_ID, PROJECT_ID, null, 20), ErrorCode.PROJECT_NOT_FOUND);
+        }
+
+        @Test
+        void 프로젝트_멤버가_아니면_PROJECT_ACCESS_DENIED() {
+            given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.of(project));
+            givenProjectMember(OTHER_ID, false);
+
+            assertErrorCode(() -> meetingService.getMeetings(OTHER_ID, PROJECT_ID, null, 20), ErrorCode.PROJECT_ACCESS_DENIED);
+        }
+
+        @Test
+        void size보다_하나_더_조회되면_hasNext와_nextCursor를_채운다() {
+            given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.of(project));
+            givenProjectMember(HOST_ID, true);
+            Meeting m3 = meeting(3L);
+            Meeting m2 = meeting(2L);
+            Meeting m1 = meeting(1L);
+            given(meetingRepository.findMeetingPage(eq(PROJECT_ID), eq(HOST_ID), eq(null), any(Pageable.class)))
+                    .willReturn(List.of(m3, m2, m1));
+            Agenda current = withId(Agenda.startFirst(m3, "진행 중 안건", NOW), 5L);
+            given(agendaRepository.findByMeeting_IdInAndStatus(List.of(3L, 2L), AgendaStatus.IN_PROGRESS))
+                    .willReturn(List.of(current));
+            given(meetingMemberRepository.findByIdMeetingIdInAndRole(List.of(3L, 2L), MeetingRole.HOST))
+                    .willReturn(List.of(MeetingMember.host(m3, host, NOW), MeetingMember.host(m2, host, NOW)));
+
+            MeetingListResponse response = meetingService.getMeetings(HOST_ID, PROJECT_ID, null, 2);
+
+            assertThat(response.meetings()).extracting(MeetingListResponse.MeetingSummary::meetingId).containsExactly(3L, 2L);
+            assertThat(response.hasNext()).isTrue();
+            assertThat(response.nextCursor()).isEqualTo(2L);
+            assertThat(response.meetings().get(0).currentAgenda().agendaId()).isEqualTo(5L);
+            assertThat(response.meetings().get(1).currentAgenda()).isNull();
+            assertThat(response.meetings()).extracting(MeetingListResponse.MeetingSummary::hostMemberId).containsOnly(HOST_ID);
+        }
+
+        @Test
+        void 마지막_페이지면_hasNext는_false이고_nextCursor는_null() {
+            given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.of(project));
+            givenProjectMember(HOST_ID, true);
+            given(meetingRepository.findMeetingPage(eq(PROJECT_ID), eq(HOST_ID), eq(5L), any(Pageable.class)))
+                    .willReturn(List.of(meeting(4L)));
+            given(agendaRepository.findByMeeting_IdInAndStatus(anyCollection(), eq(AgendaStatus.IN_PROGRESS))).willReturn(List.of());
+            given(meetingMemberRepository.findByIdMeetingIdInAndRole(anyCollection(), eq(MeetingRole.HOST))).willReturn(List.of());
+
+            MeetingListResponse response = meetingService.getMeetings(HOST_ID, PROJECT_ID, 5L, 20);
+
+            assertThat(response.meetings()).hasSize(1);
+            assertThat(response.hasNext()).isFalse();
+            assertThat(response.nextCursor()).isNull();
+        }
+
+        @Test
+        void 회의가_없으면_빈_목록을_반환한다() {
+            given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.of(project));
+            givenProjectMember(HOST_ID, true);
+            given(meetingRepository.findMeetingPage(eq(PROJECT_ID), eq(HOST_ID), eq(null), any(Pageable.class))).willReturn(List.of());
+
+            MeetingListResponse response = meetingService.getMeetings(HOST_ID, PROJECT_ID, null, 20);
+
+            assertThat(response.meetings()).isEmpty();
+            assertThat(response.hasNext()).isFalse();
+            assertThat(response.nextCursor()).isNull();
         }
     }
 }

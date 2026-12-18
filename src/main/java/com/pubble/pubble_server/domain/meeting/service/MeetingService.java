@@ -1,11 +1,15 @@
 package com.pubble.pubble_server.domain.meeting.service;
 
 import com.pubble.pubble_server.domain.agenda.entity.Agenda;
+import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
+import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse.MeetingSummary;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
+import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingRepository;
@@ -18,6 +22,7 @@ import com.pubble.pubble_server.domain.project.exception.ProjectNotFoundExceptio
 import com.pubble.pubble_server.domain.project.repository.ProjectMemberRepository;
 import com.pubble.pubble_server.domain.project.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +30,10 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 // 회의 생성·조회·수정·삭제
 @Service
@@ -58,6 +66,33 @@ public class MeetingService {
         Agenda agenda = agendaRepository.save(Agenda.startFirst(meeting, request.agenda().title(), now));
 
         return CreateMeetingResponse.of(meeting, memberId, participantIds.size() + 1, agenda);
+    }
+
+    // 회의 목록(내가 회의 멤버인 회의만): size+1개를 조회해 다음 페이지 여부를 판단하고, 방장·진행 중 안건은 한 번에 모아 조회
+    public MeetingListResponse getMeetings(Long memberId, Long projectId, Long cursor, int size) {
+        findActiveProject(projectId);
+        validateProjectMember(projectId, memberId);
+
+        List<Meeting> fetched = meetingRepository.findMeetingPage(projectId, memberId, cursor, PageRequest.of(0, size + 1));
+        boolean hasNext = fetched.size() > size;
+        List<Meeting> meetings = hasNext ? fetched.subList(0, size) : fetched;
+        if (meetings.isEmpty()) {
+            return new MeetingListResponse(List.of(), false, null);
+        }
+
+        List<Long> meetingIds = meetings.stream().map(Meeting::getId).toList();
+        Map<Long, Agenda> currentAgendas = agendaRepository.findByMeeting_IdInAndStatus(meetingIds, AgendaStatus.IN_PROGRESS)
+                .stream()
+                .collect(Collectors.toMap(Agenda::getMeetingId, Function.identity(), (first, second) -> first));
+        Map<Long, Long> hostIds = meetingMemberRepository.findByIdMeetingIdInAndRole(meetingIds, MeetingRole.HOST)
+                .stream()
+                .collect(Collectors.toMap(MeetingMember::getMeetingId, MeetingMember::getMemberId, (first, second) -> first));
+
+        List<MeetingSummary> summaries = meetings.stream()
+                .map(meeting -> MeetingSummary.of(meeting, hostIds.get(meeting.getId()), currentAgendas.get(meeting.getId())))
+                .toList();
+        Long nextCursor = hasNext ? meetings.get(meetings.size() - 1).getId() : null;
+        return new MeetingListResponse(summaries, hasNext, nextCursor);
     }
 
     // 방장 외 회의 멤버(MEMBER) 결정: memberIds를 생략하면 프로젝트 팀원 전원, 있으면 중복 제거

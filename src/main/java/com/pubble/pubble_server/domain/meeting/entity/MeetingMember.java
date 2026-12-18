@@ -7,6 +7,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MapsId;
@@ -18,8 +19,10 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 // 회의 멤버 (mp_meeting_member). role이 HOST인 행이 방장
+// PK가 (meeting_id, member_id) 순서라 "내가 속한 회의" 조회(member_id 기준)를 위해 (member_id, meeting_id) 인덱스를 둔다
 @Entity
-@Table(name = "mp_meeting_member")
+@Table(name = "mp_meeting_member",
+        indexes = @Index(name = "idx_meeting_member_member_id", columnList = "member_id, meeting_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MeetingMember {
