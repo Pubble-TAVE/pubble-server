@@ -1,5 +1,6 @@
 package com.pubble.pubble_server.domain.meeting.entity;
 
+import com.pubble.pubble_server.domain.meeting.exception.MeetingAlreadyCompletedException;
 import com.pubble.pubble_server.domain.project.entity.Project;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -60,6 +61,15 @@ public class Meeting {
         meeting.status = MeetingStatus.IN_PROGRESS;
         meeting.createdAt = now;
         return meeting;
+    }
+
+    // 회의 이름 변경. 종료된 회의는 수정할 수 없다
+    public void changeTitle(String title, LocalDateTime now) {
+        if (isCompleted()) {
+            throw new MeetingAlreadyCompletedException();
+        }
+        this.title = title;
+        this.updatedAt = now;
     }
 
     public boolean isCompleted() {

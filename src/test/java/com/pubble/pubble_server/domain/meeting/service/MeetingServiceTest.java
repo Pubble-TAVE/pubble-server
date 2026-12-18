@@ -7,6 +7,8 @@ import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
+import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
+import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMemberId;
@@ -373,6 +375,75 @@ class MeetingServiceTest {
             assertThat(response.hostMemberId()).isEqualTo(HOST_ID);
             assertThat(response.lastReadMessageId()).isEqualTo(77L);
             assertThat(response.currentAgenda()).isNull();
+        }
+    }
+
+    @Nested
+    class 회의_수정 {
+
+        private final UpdateMeetingRequest request = new UpdateMeetingRequest("수정된 회의");
+
+        @Test
+        void 수정할_필드가_없으면_회의_조회_전에_NO_FIELDS_TO_UPDATE() {
+            assertErrorCode(() -> meetingService.updateMeeting(HOST_ID, MEETING_ID, new UpdateMeetingRequest(null)),
+                    ErrorCode.NO_FIELDS_TO_UPDATE);
+            verify(meetingRepository, never()).findByIdAndDeletedAtIsNull(any());
+        }
+
+        @Test
+        void 회의가_없거나_삭제됐으면_MEETING_NOT_FOUND() {
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.empty());
+
+            assertErrorCode(() -> meetingService.updateMeeting(HOST_ID, MEETING_ID, request), ErrorCode.MEETING_NOT_FOUND);
+        }
+
+        @Test
+        void 회의_멤버가_아니면_MEETING_ACCESS_DENIED() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, OTHER_ID, null);
+
+            assertErrorCode(() -> meetingService.updateMeeting(OTHER_ID, MEETING_ID, request), ErrorCode.MEETING_ACCESS_DENIED);
+            assertThat(meeting.getTitle()).isEqualTo("회의 2");
+        }
+
+        @Test
+        void 일반_회의_멤버면_MEETING_HOST_ONLY() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, OTHER_ID, MeetingMember.member(meeting, other, NOW));
+
+            assertThatThrownBy(() -> meetingService.updateMeeting(OTHER_ID, MEETING_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("회의 방장만 수정할 수 있습니다.")
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEETING_HOST_ONLY);
+            assertThat(meeting.getTitle()).isEqualTo("회의 2");
+        }
+
+        @Test
+        void 종료된_회의면_방장이어도_MEETING_ALREADY_COMPLETED() {
+            Meeting meeting = meeting(MEETING_ID);
+            ReflectionTestUtils.setField(meeting, "status", MeetingStatus.COMPLETED);
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
+
+            assertErrorCode(() -> meetingService.updateMeeting(HOST_ID, MEETING_ID, request), ErrorCode.MEETING_ALREADY_COMPLETED);
+            assertThat(meeting.getTitle()).isEqualTo("회의 2");
+        }
+
+        @Test
+        void 방장은_진행_중인_회의의_이름을_바꾸고_수정_시각을_기록한다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
+
+            UpdateMeetingResponse response = meetingService.updateMeeting(HOST_ID, MEETING_ID, request);
+
+            assertThat(meeting.getTitle()).isEqualTo("수정된 회의");
+            assertThat(response.title()).isEqualTo("수정된 회의");
+            assertThat(response.hostMemberId()).isEqualTo(HOST_ID);
+            assertThat(response.updatedAt()).isNotNull();
         }
     }
 }

@@ -8,9 +8,12 @@ import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse.MeetingSummary;
+import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
+import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingHostOnlyException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingNotFoundException;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
@@ -23,6 +26,7 @@ import com.pubble.pubble_server.domain.project.exception.ProjectAccessDeniedExce
 import com.pubble.pubble_server.domain.project.exception.ProjectNotFoundException;
 import com.pubble.pubble_server.domain.project.repository.ProjectMemberRepository;
 import com.pubble.pubble_server.domain.project.repository.ProjectRepository;
+import com.pubble.pubble_server.global.exception.NoFieldsToUpdateException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -110,6 +114,19 @@ public class MeetingService {
                 .orElse(null);
 
         return MeetingDetailResponse.of(meeting, hostMemberId, me.getLastReadMessageId(), me.getRole(), currentAgenda);
+    }
+
+    // 회의 수정: 수정할 필드 확인 → 회의 확인 → 방장 확인 → (엔티티에서) 종료 여부 확인 후 변경
+    @Transactional
+    public UpdateMeetingResponse updateMeeting(Long memberId, Long meetingId, UpdateMeetingRequest request) {
+        if (request.hasNoFields()) {
+            throw new NoFieldsToUpdateException();
+        }
+        Meeting meeting = findActiveMeeting(meetingId);
+        meetingAccessValidator.validateHost(meetingId, memberId, MeetingHostOnlyException::forUpdate);
+
+        meeting.changeTitle(request.title(), now());
+        return UpdateMeetingResponse.of(meeting, memberId);
     }
 
     // 방장 외 회의 멤버(MEMBER) 결정: memberIds를 생략하면 프로젝트 팀원 전원, 있으면 중복 제거
