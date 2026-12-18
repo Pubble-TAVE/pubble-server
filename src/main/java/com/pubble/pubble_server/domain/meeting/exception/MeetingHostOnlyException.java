@@ -21,4 +21,8 @@ public class MeetingHostOnlyException extends BusinessException {
     public static MeetingHostOnlyException forAddMember() {
         return new MeetingHostOnlyException("회의 방장만 멤버를 추가할 수 있습니다.");
     }
+
+    public static MeetingHostOnlyException forRemoveMember() {
+        return new MeetingHostOnlyException("회의 방장만 멤버를 내보낼 수 있습니다.");
+    }
 }

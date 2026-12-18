@@ -6,7 +6,9 @@ import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersResponse.Add
 import com.pubble.pubble_server.domain.meeting.dto.MeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingHostCannotBeRemovedException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingHostOnlyException;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingMemberNotFoundException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingNotFoundException;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
@@ -67,6 +69,21 @@ public class MeetingMemberService {
         }
 
         return new AddMeetingMembersResponse(meetingId, toAddedMembers(addedIds, now), alreadyMemberIds);
+    }
+
+    // 회의 멤버 내보내기: 회의 확인 → 방장 확인 → 대상이 방장(=요청자)인지 확인 → 삭제
+    // 삭제된 행 수로 대상이 멤버였는지 판단해, 동시에 두 번 내보내면 뒤 요청은 404가 된다
+    @Transactional
+    public void removeMeetingMember(Long memberId, Long meetingId, Long targetMemberId) {
+        findActiveMeeting(meetingId);
+        meetingAccessValidator.validateHost(meetingId, memberId, MeetingHostOnlyException::forRemoveMember);
+        if (targetMemberId.equals(memberId)) {
+            throw new MeetingHostCannotBeRemovedException();
+        }
+
+        if (meetingMemberRepository.deleteMember(meetingId, targetMemberId, MeetingRole.MEMBER) == 0) {
+            throw new MeetingMemberNotFoundException();
+        }
     }
 
     // 추가할 회원이 모두 회의가 속한 프로젝트의 팀원인지 확인. 하나라도 아니면 아무도 추가하지 않는다
