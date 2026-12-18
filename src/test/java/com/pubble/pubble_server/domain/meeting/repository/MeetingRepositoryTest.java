@@ -1,6 +1,11 @@
 package com.pubble.pubble_server.domain.meeting.repository;
 
+import com.pubble.pubble_server.domain.agenda.entity.Agenda;
+import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
+import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
+import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
+import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.project.entity.Project;
 import com.pubble.pubble_server.support.TestcontainersConfiguration;
@@ -11,9 +16,11 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -28,6 +35,10 @@ class MeetingRepositoryTest {
     private TestEntityManager em;
     @Autowired
     private MeetingRepository meetingRepository;
+    @Autowired
+    private MeetingMemberRepository meetingMemberRepository;
+    @Autowired
+    private AgendaRepository agendaRepository;
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
@@ -44,6 +55,93 @@ class MeetingRepositoryTest {
 
     private Meeting persistMeeting(Project target, String title) {
         return em.persist(Meeting.start(target, title, NOW));
+    }
+
+    // host가 방장인 회의
+    private Meeting persistHostMeeting(Project target, String title) {
+        Meeting meeting = persistMeeting(target, title);
+        em.persist(MeetingMember.host(meeting, host, NOW));
+        return meeting;
+    }
+
+    // other가 방장이고 host는 멤버가 아닌 회의
+    private Meeting persistOthersMeeting(Project target, String title) {
+        Meeting meeting = persistMeeting(target, title);
+        em.persist(MeetingMember.host(meeting, other, NOW));
+        return meeting;
+    }
+
+    @Test
+    void 같은_프로젝트라도_내가_회의_멤버인_회의만_조회한다() {
+        Meeting asHost = persistHostMeeting(project, "내가 방장");
+        persistOthersMeeting(project, "다른 사람 회의");
+        Meeting asMember = persistOthersMeeting(project, "내가 멤버");
+        em.persist(MeetingMember.member(asMember, host, NOW));
+        em.flush();
+        em.clear();
+
+        List<Meeting> result = meetingRepository.findMeetingPage(project.getId(), host.getId(), null, PageRequest.of(0, 10));
+
+        assertThat(result).extracting(Meeting::getId).containsExactly(asMember.getId(), asHost.getId());
+    }
+
+    @Test
+    void 커서가_있으면_커서보다_작은_ID만_size만큼_조회한다() {
+        Meeting m1 = persistHostMeeting(project, "1");
+        Meeting m2 = persistHostMeeting(project, "2");
+        Meeting m3 = persistHostMeeting(project, "3");
+        Meeting m4 = persistHostMeeting(project, "4");
+        em.flush();
+        em.clear();
+
+        List<Meeting> result = meetingRepository.findMeetingPage(project.getId(), host.getId(), m4.getId(), PageRequest.of(0, 2));
+
+        assertThat(result).extracting(Meeting::getId).containsExactly(m3.getId(), m2.getId());
+        assertThat(result).extracting(Meeting::getId).doesNotContain(m1.getId(), m4.getId());
+    }
+
+    @Test
+    void 커서를_써도_내가_멤버가_아닌_회의는_건너뛴다() {
+        Meeting m1 = persistHostMeeting(project, "1");
+        persistOthersMeeting(project, "2");
+        Meeting m3 = persistHostMeeting(project, "3");
+        em.flush();
+        em.clear();
+
+        List<Meeting> result = meetingRepository.findMeetingPage(project.getId(), host.getId(), m3.getId(), PageRequest.of(0, 1));
+
+        assertThat(result).extracting(Meeting::getId).containsExactly(m1.getId());
+    }
+
+    @Test
+    void 회의_멤버_테이블에_member_id_meeting_id_순서의_인덱스가_있다() {
+        List<String> columns = jdbcTemplate.queryForList("""
+                select column_name from information_schema.statistics
+                where table_schema = database() and table_name = 'mp_meeting_member'
+                  and index_name = 'idx_meeting_member_member_id'
+                order by seq_in_index
+                """, String.class);
+
+        assertThat(columns).containsExactly("member_id", "meeting_id");
+    }
+
+    @Test
+    void 여러_회의의_진행_중_안건과_방장을_한_번에_조회한다() {
+        Meeting m1 = persistMeeting(project, "1");
+        Meeting m2 = persistMeeting(project, "2");
+        Agenda a1 = em.persist(Agenda.startFirst(m1, "안건1", NOW));
+        em.persist(Agenda.startFirst(m2, "안건2", NOW));
+        em.persist(MeetingMember.host(m1, host, NOW));
+        em.persist(MeetingMember.host(m2, host, NOW));
+        em.flush();
+        em.clear();
+
+        List<Agenda> agendas = agendaRepository.findByMeeting_IdInAndStatus(List.of(m1.getId()), AgendaStatus.IN_PROGRESS);
+        List<MeetingMember> hosts = meetingMemberRepository.findByIdMeetingIdInAndRole(List.of(m1.getId(), m2.getId()), MeetingRole.HOST);
+
+        assertThat(agendas).extracting(Agenda::getId).containsExactly(a1.getId());
+        assertThat(hosts).extracting(MeetingMember::getMeetingId).containsExactlyInAnyOrder(m1.getId(), m2.getId());
+        assertThat(hosts).extracting(MeetingMember::getMemberId).containsOnly(host.getId());
     }
 
     @Test
