@@ -6,6 +6,7 @@ import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingStatus;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingHostOnlyException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingNotFoundException;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.service.MeetingService;
@@ -244,5 +245,15 @@ class MeetingControllerTest {
                         .content("not-json"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void 방장이_아닌_사람이_삭제하면_403_MEETING_HOST_ONLY() throws Exception {
+        given(meetingService.deleteMeeting(anyLong(), anyLong())).willThrow(MeetingHostOnlyException.forDelete());
+
+        mockMvc.perform(delete("/api/meetings/2").header(MEMBER_HEADER, "8"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MEETING_HOST_ONLY"))
+                .andExpect(jsonPath("$.message").value("회의 방장만 삭제할 수 있습니다."));
     }
 }

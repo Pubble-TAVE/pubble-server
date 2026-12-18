@@ -72,6 +72,21 @@ class MeetingRepositoryTest {
     }
 
     @Test
+    void 회의_목록은_삭제되지_않은_내_회의를_최신순으로_조회한다() {
+        Meeting first = persistHostMeeting(project, "1회차");
+        Meeting deleted = persistHostMeeting(project, "삭제된 회의");
+        deleted.delete(NOW);
+        Meeting third = persistHostMeeting(project, "3회차");
+        persistHostMeeting(em.persist(Project.create("다른 프로젝트", NOW)), "다른 프로젝트 회의");
+        em.flush();
+        em.clear();
+
+        List<Meeting> result = meetingRepository.findMeetingPage(project.getId(), host.getId(), null, PageRequest.of(0, 10));
+
+        assertThat(result).extracting(Meeting::getId).containsExactly(third.getId(), first.getId());
+    }
+
+    @Test
     void 같은_프로젝트라도_내가_회의_멤버인_회의만_조회한다() {
         Meeting asHost = persistHostMeeting(project, "내가 방장");
         persistOthersMeeting(project, "다른 사람 회의");
@@ -123,6 +138,16 @@ class MeetingRepositoryTest {
                 """, String.class);
 
         assertThat(columns).containsExactly("member_id", "meeting_id");
+    }
+
+    @Test
+    void 삭제된_회의는_단건_조회되지_않는다() {
+        Meeting meeting = persistMeeting(project, "회의");
+        meeting.delete(NOW);
+        em.flush();
+        em.clear();
+
+        assertThat(meetingRepository.findByIdAndDeletedAtIsNull(meeting.getId())).isEmpty();
     }
 
     @Test

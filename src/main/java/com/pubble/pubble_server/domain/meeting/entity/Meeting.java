@@ -72,6 +72,11 @@ public class Meeting {
         this.updatedAt = now;
     }
 
+    // soft delete: 행은 남기고 삭제 시각만 기록
+    public void delete(LocalDateTime now) {
+        this.deletedAt = now;
+    }
+
     public boolean isCompleted() {
         return status == MeetingStatus.COMPLETED;
     }
