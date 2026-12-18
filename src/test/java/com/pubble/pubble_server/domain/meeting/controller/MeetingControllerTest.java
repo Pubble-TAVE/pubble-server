@@ -4,6 +4,7 @@ import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingStatus;
+import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.service.MeetingService;
 import com.pubble.pubble_server.global.config.JacksonConfig;
 import com.pubble.pubble_server.global.config.SecurityConfig;
@@ -49,14 +50,14 @@ class MeetingControllerTest {
     @Test
     void 회의_생성_성공시_201과_성공_코드를_반환한다() throws Exception {
         given(meetingService.createMeeting(eq(7L), eq(3L), any(CreateMeetingRequest.class)))
-                .willReturn(new CreateMeetingResponse(12L, 3L, "12월 2주차 정기 회의", 7L, MeetingStatus.IN_PROGRESS, STARTED_AT,
+                .willReturn(new CreateMeetingResponse(12L, 3L, "12월 2주차 정기 회의", 7L, MeetingStatus.IN_PROGRESS, 3, STARTED_AT,
                         new CreateMeetingResponse.AgendaResponse(45L, "MVP 기능 범위 확정", AgendaStatus.IN_PROGRESS, STARTED_AT)));
 
         mockMvc.perform(post("/api/projects/3/meetings")
                         .header(MEMBER_HEADER, "7")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title": "12월 2주차 정기 회의", "agenda": {"title": "MVP 기능 범위 확정"}}
+                                {"title": "12월 2주차 정기 회의", "memberIds": [5, 8], "agenda": {"title": "MVP 기능 범위 확정"}}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value(201))
@@ -65,8 +66,44 @@ class MeetingControllerTest {
                 .andExpect(jsonPath("$.message").value("회의가 생성되었습니다."))
                 .andExpect(jsonPath("$.data.meetingId").value(12))
                 .andExpect(jsonPath("$.data.hostMemberId").value(7))
+                .andExpect(jsonPath("$.data.memberCount").value(3))
                 .andExpect(jsonPath("$.data.startedAt").value("2026-12-15T18:00:00+09:00"))
                 .andExpect(jsonPath("$.data.agenda.agendaId").value(45))
+                .andExpect(jsonPath("$.errors").doesNotExist());
+    }
+
+    @Test
+    void 회의_생성_memberIds에_null_원소가_있으면_400_INVALID_REQUEST() throws Exception {
+        mockMvc.perform(post("/api/projects/3/meetings")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "회의", "memberIds": [5, null], "agenda": {"title": "안건"}}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.errors[0].field").value(startsWith("memberIds[1]")))
+                .andExpect(jsonPath("$.errors[0].reason").value("회원 ID는 비어 있을 수 없습니다."));
+        verifyNoInteractions(meetingService);
+    }
+
+    @Test
+    void 팀원이_아닌_회원이_있으면_400_NOT_PROJECT_MEMBER_INCLUDED와_invalidMemberIds를_data에_담는다() throws Exception {
+        given(meetingService.createMeeting(eq(7L), eq(3L), any(CreateMeetingRequest.class)))
+                .willThrow(new NotProjectMemberIncludedException(List.of(12L)));
+
+        mockMvc.perform(post("/api/projects/3/meetings")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "회의", "memberIds": [5, 12], "agenda": {"title": "안건"}}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("NOT_PROJECT_MEMBER_INCLUDED"))
+                .andExpect(jsonPath("$.message").value("프로젝트 팀원이 아닌 회원이 포함되어 있습니다."))
+                .andExpect(jsonPath("$.data.invalidMemberIds").value(contains(12)))
                 .andExpect(jsonPath("$.errors").doesNotExist());
     }
 
