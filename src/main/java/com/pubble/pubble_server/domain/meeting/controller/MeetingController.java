@@ -4,6 +4,8 @@ import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
+import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
+import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.service.MeetingService;
 import com.pubble.pubble_server.global.auth.CurrentMemberId;
 import com.pubble.pubble_server.global.response.ApiResponse;
@@ -16,6 +18,7 @@ import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -55,6 +58,15 @@ public class MeetingController {
             @CurrentMemberId Long memberId,
             @PathVariable Long meetingId) {
         return respond(SuccessCode.MEETING_READ_SUCCESS, meetingService.getMeeting(memberId, meetingId));
+    }
+
+    @Operation(summary = "회의 수정", description = "방장이 회의 이름을 수정한다. 종료된 회의는 수정 불가")
+    @PatchMapping("/api/meetings/{meetingId}")
+    public ResponseEntity<ApiResponse<UpdateMeetingResponse>> updateMeeting(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long meetingId,
+            @Valid @RequestBody UpdateMeetingRequest request) {
+        return respond(SuccessCode.MEETING_UPDATE_SUCCESS, meetingService.updateMeeting(memberId, meetingId, request));
     }
 
     private <T> ResponseEntity<ApiResponse<T>> respond(SuccessCode successCode, T data) {

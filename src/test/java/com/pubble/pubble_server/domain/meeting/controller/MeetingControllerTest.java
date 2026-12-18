@@ -4,12 +4,14 @@ import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
+import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingStatus;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingNotFoundException;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.service.MeetingService;
 import com.pubble.pubble_server.global.config.JacksonConfig;
 import com.pubble.pubble_server.global.config.SecurityConfig;
+import com.pubble.pubble_server.global.exception.NoFieldsToUpdateException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -207,5 +209,40 @@ class MeetingControllerTest {
                 .andExpect(jsonPath("$.code").value("MEETING_NOT_FOUND"))
                 .andExpect(jsonPath("$.message").value("회의를 찾을 수 없습니다."))
                 .andExpect(jsonPath("$.data").doesNotExist());
+    }
+
+    @Test
+    void 회의_수정_이름이_빈_값이면_400과_errors() throws Exception {
+        mockMvc.perform(patch("/api/meetings/2")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"  \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.errors[0].field").value("title"))
+                .andExpect(jsonPath("$.errors[0].reason").value("회의 이름은 비어 있을 수 없습니다."));
+    }
+
+    @Test
+    void 회의_수정_바꿀_필드가_없으면_400_NO_FIELDS_TO_UPDATE() throws Exception {
+        given(meetingService.updateMeeting(eq(7L), eq(2L), any(UpdateMeetingRequest.class)))
+                .willThrow(new NoFieldsToUpdateException());
+
+        mockMvc.perform(patch("/api/meetings/2")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("NO_FIELDS_TO_UPDATE"));
+    }
+
+    @Test
+    void 회의_수정_바디가_JSON이_아니면_400_INVALID_REQUEST() throws Exception {
+        mockMvc.perform(patch("/api/meetings/2")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("not-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 }
