@@ -1,0 +1,119 @@
+package com.pubble.pubble_server.domain.meeting.controller;
+
+import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
+import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
+import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.entity.MeetingStatus;
+import com.pubble.pubble_server.domain.meeting.service.MeetingService;
+import com.pubble.pubble_server.global.config.JacksonConfig;
+import com.pubble.pubble_server.global.config.SecurityConfig;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.startsWith;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(MeetingController.class)
+@Import({SecurityConfig.class, JacksonConfig.class})
+class MeetingControllerTest {
+
+    private static final String MEMBER_HEADER = "X-Member-Id";
+    private static final LocalDateTime STARTED_AT = LocalDateTime.of(2026, 12, 15, 18, 0, 0);
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private MeetingService meetingService;
+
+    @Test
+    void 회의_생성_성공시_201과_성공_코드를_반환한다() throws Exception {
+        given(meetingService.createMeeting(eq(7L), eq(3L), any(CreateMeetingRequest.class)))
+                .willReturn(new CreateMeetingResponse(12L, 3L, "12월 2주차 정기 회의", 7L, MeetingStatus.IN_PROGRESS, STARTED_AT,
+                        new CreateMeetingResponse.AgendaResponse(45L, "MVP 기능 범위 확정", AgendaStatus.IN_PROGRESS, STARTED_AT)));
+
+        mockMvc.perform(post("/api/projects/3/meetings")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "12월 2주차 정기 회의", "agenda": {"title": "MVP 기능 범위 확정"}}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value(201))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value("MEETING_CREATE_SUCCESS"))
+                .andExpect(jsonPath("$.message").value("회의가 생성되었습니다."))
+                .andExpect(jsonPath("$.data.meetingId").value(12))
+                .andExpect(jsonPath("$.data.hostMemberId").value(7))
+                .andExpect(jsonPath("$.data.startedAt").value("2026-12-15T18:00:00+09:00"))
+                .andExpect(jsonPath("$.data.agenda.agendaId").value(45))
+                .andExpect(jsonPath("$.errors").doesNotExist());
+    }
+
+    @Test
+    void 회의_생성_입력이_비면_400_INVALID_REQUEST와_필드별_errors를_반환한다() throws Exception {
+        mockMvc.perform(post("/api/projects/3/meetings")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": " ", "agenda": {"title": ""}}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.data").doesNotExist())
+                .andExpect(jsonPath("$.errors[*].field", containsInAnyOrder("title", "agenda.title")));
+        verifyNoInteractions(meetingService);
+    }
+
+    @Test
+    void 회의_이름이_50자를_넘으면_400() throws Exception {
+        mockMvc.perform(post("/api/projects/3/meetings")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"%s\", \"agenda\": {\"title\": \"안건\"}}".formatted("가".repeat(51))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("title"))
+                .andExpect(jsonPath("$.errors[0].reason").value("회의 이름은 50자 이하여야 합니다."));
+    }
+
+    @Test
+    void 회의_이름이_정확히_50자면_통과한다() throws Exception {
+        mockMvc.perform(post("/api/projects/3/meetings")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"%s\", \"agenda\": {\"title\": \"안건\"}}".formatted("가".repeat(50))))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void 요청자_헤더가_없으면_입력_검증보다_먼저_401_UNAUTHORIZED() throws Exception {
+        mockMvc.perform(post("/api/projects/3/meetings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        verifyNoInteractions(meetingService);
+    }
+}
