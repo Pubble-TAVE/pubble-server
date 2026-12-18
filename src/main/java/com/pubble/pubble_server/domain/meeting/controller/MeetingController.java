@@ -2,6 +2,7 @@ package com.pubble.pubble_server.domain.meeting.controller;
 
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.service.MeetingService;
 import com.pubble.pubble_server.global.auth.CurrentMemberId;
@@ -46,6 +47,14 @@ public class MeetingController {
             @RequestParam(required = false) Long cursor,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         return respond(SuccessCode.MEETING_LIST_READ_SUCCESS, meetingService.getMeetings(memberId, projectId, cursor, size));
+    }
+
+    @Operation(summary = "회의 조회", description = "회의 입장: 회의 정보, 진행 중 안건, 내 역할")
+    @GetMapping("/api/meetings/{meetingId}")
+    public ResponseEntity<ApiResponse<MeetingDetailResponse>> getMeeting(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long meetingId) {
+        return respond(SuccessCode.MEETING_READ_SUCCESS, meetingService.getMeeting(memberId, meetingId));
     }
 
     private <T> ResponseEntity<ApiResponse<T>> respond(SuccessCode successCode, T data) {

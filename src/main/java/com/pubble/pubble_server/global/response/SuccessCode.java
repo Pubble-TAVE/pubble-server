@@ -10,7 +10,8 @@ import org.springframework.http.HttpStatus;
 public enum SuccessCode {
 
     MEETING_CREATE_SUCCESS(HttpStatus.CREATED, "회의가 생성되었습니다."),
-    MEETING_LIST_READ_SUCCESS(HttpStatus.OK, "회의 목록 조회에 성공했습니다.");
+    MEETING_LIST_READ_SUCCESS(HttpStatus.OK, "회의 목록 조회에 성공했습니다."),
+    MEETING_READ_SUCCESS(HttpStatus.OK, "회의 조회에 성공했습니다.");
 
     private final HttpStatus status;
     private final String message;

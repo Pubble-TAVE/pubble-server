@@ -5,6 +5,7 @@ import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingStatus;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingNotFoundException;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.service.MeetingService;
 import com.pubble.pubble_server.global.config.JacksonConfig;
@@ -156,6 +157,13 @@ class MeetingControllerTest {
     }
 
     @Test
+    void 요청자_헤더가_숫자가_아니면_401() throws Exception {
+        mockMvc.perform(get("/api/meetings/2").header(MEMBER_HEADER, "abc"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
     void 회의_목록은_null_필드도_그대로_포함한다() throws Exception {
         given(meetingService.getMeetings(7L, 3L, null, 20)).willReturn(new MeetingListResponse(
                 List.of(new MeetingListResponse.MeetingSummary(1L, "회의", MeetingStatus.COMPLETED, 7L, STARTED_AT, null, null, null)),
@@ -180,5 +188,24 @@ class MeetingControllerTest {
         mockMvc.perform(get("/api/projects/3/meetings").param("size", "0").header(MEMBER_HEADER, "7"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(meetingService);
+    }
+
+    @Test
+    void 경로_ID가_숫자가_아니면_400_INVALID_REQUEST() throws Exception {
+        mockMvc.perform(get("/api/meetings/abc").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void 없는_회의를_조회하면_404_MEETING_NOT_FOUND() throws Exception {
+        given(meetingService.getMeeting(7L, 99L)).willThrow(new MeetingNotFoundException());
+
+        mockMvc.perform(get("/api/meetings/99").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.code").value("MEETING_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("회의를 찾을 수 없습니다."))
+                .andExpect(jsonPath("$.data").doesNotExist());
     }
 }
