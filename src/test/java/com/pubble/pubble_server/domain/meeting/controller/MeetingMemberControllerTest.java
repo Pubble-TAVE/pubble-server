@@ -4,6 +4,7 @@ import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersRequest;
 import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingHostCannotLeaveException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingMemberNotFoundException;
 import com.pubble.pubble_server.domain.meeting.service.MeetingMemberService;
 import com.pubble.pubble_server.global.config.JacksonConfig;
@@ -132,11 +133,46 @@ class MeetingMemberControllerTest {
     }
 
     @Test
+    void 회의_나가기_성공시_204와_빈_본문() throws Exception {
+        mockMvc.perform(delete("/api/meetings/12/members/me").header(MEMBER_HEADER, "5"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        verify(meetingMemberService).leaveMeeting(5L, 12L);
+        verify(meetingMemberService, never()).removeMeetingMember(any(), any(), any());
+    }
+
+    @Test
+    void 방장이_나가면_409_MEETING_HOST_CANNOT_LEAVE() throws Exception {
+        willThrow(new MeetingHostCannotLeaveException()).given(meetingMemberService).leaveMeeting(7L, 12L);
+
+        mockMvc.perform(delete("/api/meetings/12/members/me").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEETING_HOST_CANNOT_LEAVE"));
+    }
+
+    @Test
+    void 회의_멤버_내보내기_성공시_204이고_나가기와_경로가_겹치지_않는다() throws Exception {
+        mockMvc.perform(delete("/api/meetings/12/members/5").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        verify(meetingMemberService).removeMeetingMember(7L, 12L, 5L);
+        verify(meetingMemberService, never()).leaveMeeting(any(), any());
+    }
+
+    @Test
     void 내보낼_대상이_회의_멤버가_아니면_404_MEETING_MEMBER_NOT_FOUND() throws Exception {
         willThrow(new MeetingMemberNotFoundException()).given(meetingMemberService).removeMeetingMember(7L, 12L, 99L);
 
         mockMvc.perform(delete("/api/meetings/12/members/99").header(MEMBER_HEADER, "7"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("MEETING_MEMBER_NOT_FOUND"));
+    }
+
+    @Test
+    void 요청자_헤더가_없으면_401() throws Exception {
+        mockMvc.perform(delete("/api/meetings/12/members/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        verifyNoInteractions(meetingMemberService);
     }
 }

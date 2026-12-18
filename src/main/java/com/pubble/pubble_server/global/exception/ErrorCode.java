@@ -23,6 +23,7 @@ public enum ErrorCode {
     MEETING_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회의 멤버를 찾을 수 없습니다."),
     MEETING_ALREADY_COMPLETED(HttpStatus.CONFLICT, "종료된 회의는 수정할 수 없습니다."),
     MEETING_HOST_CANNOT_BE_REMOVED(HttpStatus.CONFLICT, "회의 방장은 내보낼 수 없습니다."),
+    MEETING_HOST_CANNOT_LEAVE(HttpStatus.CONFLICT, "회의 방장은 회의를 나갈 수 없습니다."),
 
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 

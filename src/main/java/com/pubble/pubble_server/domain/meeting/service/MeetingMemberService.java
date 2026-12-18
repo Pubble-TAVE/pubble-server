@@ -5,8 +5,11 @@ import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersResponse.AddedMember;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
+import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingAccessDeniedException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingHostCannotBeRemovedException;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingHostCannotLeaveException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingHostOnlyException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingMemberNotFoundException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingNotFoundException;
@@ -83,6 +86,21 @@ public class MeetingMemberService {
 
         if (meetingMemberRepository.deleteMember(meetingId, targetMemberId, MeetingRole.MEMBER) == 0) {
             throw new MeetingMemberNotFoundException();
+        }
+    }
+
+    // 회의 나가기: 회의 확인 → 회의 멤버 확인 → 방장은 나갈 수 없음 → 내 행 삭제
+    // 그사이 내보내져 삭제된 행이 없으면 더 이상 회의 멤버가 아니므로 403
+    @Transactional
+    public void leaveMeeting(Long memberId, Long meetingId) {
+        findActiveMeeting(meetingId);
+        MeetingMember me = meetingAccessValidator.validateMember(meetingId, memberId);
+        if (me.isHost()) {
+            throw new MeetingHostCannotLeaveException();
+        }
+
+        if (meetingMemberRepository.deleteMember(meetingId, memberId, MeetingRole.MEMBER) == 0) {
+            throw new MeetingAccessDeniedException();
         }
     }
 

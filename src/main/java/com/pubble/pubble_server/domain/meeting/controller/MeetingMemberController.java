@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 // 회의 멤버 API. 인증(401)을 먼저 검사하도록 @CurrentMemberId를 첫 번째 파라미터로 둔다
+// /members/me는 경로 변수보다 고정 경로가 우선이라 /members/{memberId}와 겹치지 않는다
 @Tag(name = "MeetingMember", description = "회의 멤버 API")
 @RestController
 @RequiredArgsConstructor
@@ -42,6 +43,15 @@ public class MeetingMemberController {
             @PathVariable Long meetingId,
             @Valid @RequestBody AddMeetingMembersRequest request) {
         return respond(SuccessCode.MEETING_MEMBER_ADD_SUCCESS, meetingMemberService.addMeetingMembers(memberId, meetingId, request));
+    }
+
+    @Operation(summary = "회의 나가기", description = "회의 멤버가 회의에서 나간다. 방장은 나갈 수 없다")
+    @DeleteMapping("/api/meetings/{meetingId}/members/me")
+    public ResponseEntity<Void> leaveMeeting(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long meetingId) {
+        meetingMemberService.leaveMeeting(memberId, meetingId);
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "회의 멤버 내보내기", description = "방장이 회의 멤버를 내보낸다. 방장 자신은 내보낼 수 없다")
