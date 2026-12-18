@@ -86,4 +86,19 @@ class MeetingMemberRepositoryTest {
         assertThat(meetingMemberRepository.findById(new MeetingMemberId(meeting.getId(), host.getId())).orElseThrow().getRole())
                 .isEqualTo(MeetingRole.HOST);
     }
+
+    @Test
+    void 역할_조건_삭제는_MEMBER_행만_지우고_방장_행과_없는_행은_0() {
+        Member member = persistMember("멤버");
+        em.persist(MeetingMember.host(meeting, host, NOW));
+        em.persist(MeetingMember.member(meeting, member, NOW));
+        em.flush();
+
+        assertThat(meetingMemberRepository.deleteMember(meeting.getId(), host.getId(), MeetingRole.MEMBER)).isZero();
+        assertThat(meetingMemberRepository.deleteMember(meeting.getId(), member.getId(), MeetingRole.MEMBER)).isEqualTo(1);
+        assertThat(meetingMemberRepository.deleteMember(meeting.getId(), member.getId(), MeetingRole.MEMBER)).isZero();
+
+        assertThat(meetingMemberRepository.existsById(new MeetingMemberId(meeting.getId(), host.getId()))).isTrue();
+        assertThat(meetingMemberRepository.existsById(new MeetingMemberId(meeting.getId(), member.getId()))).isFalse();
+    }
 }

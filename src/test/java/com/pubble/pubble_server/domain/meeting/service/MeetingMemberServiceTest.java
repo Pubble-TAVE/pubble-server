@@ -256,4 +256,68 @@ class MeetingMemberServiceTest {
             verify(memberRepository, never()).findAllById(any());
         }
     }
+
+    @Nested
+    class 회의_멤버_내보내기 {
+
+        @Test
+        void 회의가_없으면_MEETING_NOT_FOUND() {
+            givenNoMeeting();
+
+            assertErrorCode(() -> meetingMemberService.removeMeetingMember(HOST_ID, MEETING_ID, MEMBER_ID),
+                    ErrorCode.MEETING_NOT_FOUND);
+        }
+
+        @Test
+        void 회의_멤버가_아니면_MEETING_ACCESS_DENIED() {
+            givenMeeting();
+            givenOutsider();
+
+            assertErrorCode(() -> meetingMemberService.removeMeetingMember(OUTSIDER_ID, MEETING_ID, MEMBER_ID),
+                    ErrorCode.MEETING_ACCESS_DENIED);
+        }
+
+        @Test
+        void 일반_멤버가_내보내면_MEETING_HOST_ONLY() {
+            givenMeeting();
+            givenMember();
+
+            assertThatThrownBy(() -> meetingMemberService.removeMeetingMember(MEMBER_ID, MEETING_ID, NEW_ID))
+                    .hasMessage("회의 방장만 멤버를 내보낼 수 있습니다.")
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEETING_HOST_ONLY);
+            verify(meetingMemberRepository, never()).deleteMember(anyLong(), anyLong(), any());
+        }
+
+        @Test
+        void 방장이_자신을_내보내면_MEETING_HOST_CANNOT_BE_REMOVED() {
+            givenMeeting();
+            givenHost();
+
+            assertErrorCode(() -> meetingMemberService.removeMeetingMember(HOST_ID, MEETING_ID, HOST_ID),
+                    ErrorCode.MEETING_HOST_CANNOT_BE_REMOVED);
+            verify(meetingMemberRepository, never()).deleteMember(anyLong(), anyLong(), any());
+        }
+
+        @Test
+        void 대상이_회의_멤버가_아니면_MEETING_MEMBER_NOT_FOUND() {
+            givenMeeting();
+            givenHost();
+            given(meetingMemberRepository.deleteMember(MEETING_ID, OUTSIDER_ID, MeetingRole.MEMBER)).willReturn(0);
+
+            assertErrorCode(() -> meetingMemberService.removeMeetingMember(HOST_ID, MEETING_ID, OUTSIDER_ID),
+                    ErrorCode.MEETING_MEMBER_NOT_FOUND);
+        }
+
+        @Test
+        void 방장은_일반_멤버를_내보낸다() {
+            givenMeeting();
+            givenHost();
+            given(meetingMemberRepository.deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER)).willReturn(1);
+
+            meetingMemberService.removeMeetingMember(HOST_ID, MEETING_ID, MEMBER_ID);
+
+            verify(meetingMemberRepository).deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER);
+        }
+    }
 }

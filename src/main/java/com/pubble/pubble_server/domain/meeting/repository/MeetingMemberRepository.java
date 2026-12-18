@@ -39,4 +39,10 @@ public interface MeetingMemberRepository extends JpaRepository<MeetingMember, Me
             """, nativeQuery = true)
     int insertMemberIfAbsent(@Param("meetingId") Long meetingId, @Param("memberId") Long memberId,
                              @Param("now") LocalDateTime now);
+
+    // 회의 멤버 행 삭제. 삭제된 행 수를 반환해 대상이 없었는지(동시에 이미 삭제된 경우 포함) 판단한다
+    // role 조건을 함께 걸어 방장 행이 지워지지 않게 한다
+    @Modifying(clearAutomatically = true)
+    @Query("delete from MeetingMember mm where mm.id.meetingId = :meetingId and mm.id.memberId = :memberId and mm.role = :role")
+    int deleteMember(@Param("meetingId") Long meetingId, @Param("memberId") Long memberId, @Param("role") MeetingRole role);
 }

@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,6 +42,16 @@ public class MeetingMemberController {
             @PathVariable Long meetingId,
             @Valid @RequestBody AddMeetingMembersRequest request) {
         return respond(SuccessCode.MEETING_MEMBER_ADD_SUCCESS, meetingMemberService.addMeetingMembers(memberId, meetingId, request));
+    }
+
+    @Operation(summary = "회의 멤버 내보내기", description = "방장이 회의 멤버를 내보낸다. 방장 자신은 내보낼 수 없다")
+    @DeleteMapping("/api/meetings/{meetingId}/members/{memberId}")
+    public ResponseEntity<Void> removeMeetingMember(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long meetingId,
+            @PathVariable("memberId") Long targetMemberId) {
+        meetingMemberService.removeMeetingMember(memberId, meetingId, targetMemberId);
+        return ResponseEntity.noContent().build();
     }
 
     private <T> ResponseEntity<ApiResponse<T>> respond(SuccessCode successCode, T data) {

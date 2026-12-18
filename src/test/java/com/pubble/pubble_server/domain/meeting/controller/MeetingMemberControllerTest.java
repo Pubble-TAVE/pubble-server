@@ -4,6 +4,7 @@ import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersRequest;
 import com.pubble.pubble_server.domain.meeting.dto.AddMeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingMemberNotFoundException;
 import com.pubble.pubble_server.domain.meeting.service.MeetingMemberService;
 import com.pubble.pubble_server.global.config.JacksonConfig;
 import com.pubble.pubble_server.global.config.SecurityConfig;
@@ -128,5 +129,14 @@ class MeetingMemberControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value(startsWith("memberIds[1]")));
         verifyNoInteractions(meetingMemberService);
+    }
+
+    @Test
+    void 내보낼_대상이_회의_멤버가_아니면_404_MEETING_MEMBER_NOT_FOUND() throws Exception {
+        willThrow(new MeetingMemberNotFoundException()).given(meetingMemberService).removeMeetingMember(7L, 12L, 99L);
+
+        mockMvc.perform(delete("/api/meetings/12/members/99").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MEETING_MEMBER_NOT_FOUND"));
     }
 }
