@@ -16,6 +16,10 @@ public record ApiResponse<T>(
         List<FieldErrorDetail> errors
 ) {
 
+    public static <T> ApiResponse<T> success(SuccessCode successCode, T data) {
+        return new ApiResponse<>(successCode.getStatus().value(), true, successCode.name(), successCode.getMessage(), data, null);
+    }
+
     public static ApiResponse<Void> error(ErrorCode errorCode, String message) {
         return new ApiResponse<>(errorCode.getStatus().value(), false, errorCode.name(), message, null, null);
     }

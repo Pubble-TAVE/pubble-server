@@ -1,0 +1,16 @@
+package com.pubble.pubble_server.global.response;
+
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+
+// 성공 응답 코드. 도메인 이름을 앞에 붙여 관리 (예: MEETING_CREATE_SUCCESS)
+@Getter
+@RequiredArgsConstructor
+public enum SuccessCode {
+
+    MEETING_CREATE_SUCCESS(HttpStatus.CREATED, "회의가 생성되었습니다.");
+
+    private final HttpStatus status;
+    private final String message;
+}
