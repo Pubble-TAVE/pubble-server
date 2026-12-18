@@ -24,6 +24,11 @@ public record ApiResponse<T>(
         return new ApiResponse<>(errorCode.getStatus().value(), false, errorCode.name(), message, null, null);
     }
 
+    // 에러에 추가 정보(data)를 담는 경우. data가 null이면 응답에서 빠진다
+    public static ApiResponse<Object> error(ErrorCode errorCode, String message, Object data) {
+        return new ApiResponse<>(errorCode.getStatus().value(), false, errorCode.name(), message, data, null);
+    }
+
     public static ApiResponse<Void> error(ErrorCode errorCode, List<FieldErrorDetail> errors) {
         return new ApiResponse<>(errorCode.getStatus().value(), false, errorCode.name(), errorCode.getMessage(), null, errors);
     }
