@@ -81,6 +81,17 @@ class MemberApiIntegrationTest {
         assertThat(jwtTokenProvider.isRefreshToken(refreshToken)).isTrue();
         assertThat(refreshTokenRepository.findByMemberIdAndToken(saved.getId(), refreshToken)).isPresent();
 
+        String logoutRequest = "{\"refreshToken\": \"%s\"}".formatted(refreshToken);
+        mockMvc.perform(post("/api/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(logoutRequest))
+                .andExpect(status().isNoContent());
+        assertThat(refreshTokenRepository.findById(saved.getId())).isEmpty();
+        mockMvc.perform(post("/api/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(logoutRequest))
+                .andExpect(status().isNoContent());
+
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request))

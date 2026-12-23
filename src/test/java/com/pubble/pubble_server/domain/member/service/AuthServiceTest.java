@@ -2,6 +2,7 @@ package com.pubble.pubble_server.domain.member.service;
 
 import com.pubble.pubble_server.domain.member.dto.LoginRequest;
 import com.pubble.pubble_server.domain.member.dto.LoginResponse;
+import com.pubble.pubble_server.domain.member.dto.LogoutRequest;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.entity.RefreshToken;
 import com.pubble.pubble_server.domain.member.exception.InvalidCredentialsException;
@@ -22,6 +23,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -98,6 +100,29 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.login(new LoginRequest("member@pubble.com", "wrong-password")))
                 .isInstanceOf(InvalidCredentialsException.class);
         verify(jwtTokenProvider, never()).createAccessToken(7L);
+    }
+
+    @Test
+    void 로그아웃시_저장된_리프레시_토큰을_삭제한다() {
+        LogoutRequest request = new LogoutRequest("refresh-token");
+        RefreshToken saved = new RefreshToken(7L, "refresh-token", java.time.LocalDateTime.now().plusDays(1));
+        given(jwtTokenProvider.validateToken("refresh-token")).willReturn(true);
+        given(jwtTokenProvider.getMemberId("refresh-token")).willReturn(7L);
+        given(refreshTokenRepository.findByMemberIdAndToken(7L, "refresh-token")).willReturn(Optional.of(saved));
+
+        authService.logout(request);
+
+        verify(refreshTokenRepository).delete(saved);
+    }
+
+    @Test
+    void 유효하지_않거나_이미_삭제된_토큰의_로그아웃은_멱등_처리한다() {
+        given(jwtTokenProvider.validateToken("invalid-token")).willReturn(false);
+
+        authService.logout(new LogoutRequest("invalid-token"));
+
+        verify(jwtTokenProvider, never()).getMemberId("invalid-token");
+        verify(refreshTokenRepository, never()).delete(any());
     }
 
     private Member member() {

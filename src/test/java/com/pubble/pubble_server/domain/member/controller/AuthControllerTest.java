@@ -4,6 +4,7 @@ import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
 import com.pubble.pubble_server.domain.member.dto.LoginRequest;
 import com.pubble.pubble_server.domain.member.dto.LoginResponse;
+import com.pubble.pubble_server.domain.member.dto.LogoutRequest;
 import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
 import com.pubble.pubble_server.domain.member.exception.InvalidCredentialsException;
 import com.pubble.pubble_server.domain.member.service.AuthService;
@@ -122,6 +123,24 @@ class AuthControllerTest {
                                 """))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    }
+
+    @Test
+    void 로그아웃_성공시_204() throws Exception {
+        mockMvc.perform(post("/api/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"refresh-token\"}"))
+                .andExpect(status().isNoContent());
+        org.mockito.Mockito.verify(authService).logout(new LogoutRequest("refresh-token"));
+    }
+
+    @Test
+    void 로그아웃_토큰이_비면_400() throws Exception {
+        mockMvc.perform(post("/api/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \" \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 
     private String validRequest() {

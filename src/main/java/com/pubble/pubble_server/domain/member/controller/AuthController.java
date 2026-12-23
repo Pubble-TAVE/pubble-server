@@ -2,6 +2,7 @@ package com.pubble.pubble_server.domain.member.controller;
 
 import com.pubble.pubble_server.domain.member.dto.LoginRequest;
 import com.pubble.pubble_server.domain.member.dto.LoginResponse;
+import com.pubble.pubble_server.domain.member.dto.LogoutRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
 import com.pubble.pubble_server.domain.member.service.AuthService;
@@ -41,5 +42,12 @@ public class AuthController {
         SuccessCode successCode = SuccessCode.AUTH_LOGIN_SUCCESS;
         return ResponseEntity.status(successCode.getStatus())
                 .body(ApiResponse.success(successCode, authService.login(request)));
+    }
+
+    @Operation(summary = "로그아웃", description = "저장된 Refresh Token을 삭제한다.")
+    @PostMapping("/api/auth/logout")
+    public ResponseEntity<Void> logout(@Valid @RequestBody LogoutRequest request) {
+        authService.logout(request);
+        return ResponseEntity.noContent().build();
     }
 }

@@ -2,6 +2,7 @@ package com.pubble.pubble_server.domain.member.service;
 
 import com.pubble.pubble_server.domain.member.dto.LoginRequest;
 import com.pubble.pubble_server.domain.member.dto.LoginResponse;
+import com.pubble.pubble_server.domain.member.dto.LogoutRequest;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.entity.RefreshToken;
 import com.pubble.pubble_server.domain.member.exception.InvalidCredentialsException;
@@ -42,6 +43,17 @@ public class AuthService {
         String refreshToken = jwtTokenProvider.createRefreshToken(member.getId());
         saveOrUpdateRefreshToken(member.getId(), refreshToken);
         return LoginResponse.of(accessToken, refreshToken, member);
+    }
+
+    // 저장된 Refresh Token을 삭제해 로그인 세션을 종료한다
+    @Transactional
+    public void logout(LogoutRequest request) {
+        if (!jwtTokenProvider.validateToken(request.refreshToken())) {
+            return;
+        }
+        Long memberId = jwtTokenProvider.getMemberId(request.refreshToken());
+        refreshTokenRepository.findByMemberIdAndToken(memberId, request.refreshToken())
+                .ifPresent(refreshTokenRepository::delete);
     }
 
     private void saveOrUpdateRefreshToken(Long memberId, String token) {
