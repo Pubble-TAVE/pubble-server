@@ -3,12 +3,13 @@ package com.pubble.pubble_server.domain.project.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
-public record ProjectCreateRequest(
-        @NotBlank(message = "프로젝트 이름은 필수입니다.")
+// 프로젝트 생성 요청
+public record CreateProjectRequest(
+        @NotBlank(message = "프로젝트 이름은 비어 있을 수 없습니다.")
         @Size(max = 100, message = "프로젝트 이름은 100자 이하여야 합니다.")
         String name,
 
-        @Size(max = 500, message = "설명은 500자 이하여야 합니다.")
+        @Size(max = 500, message = "프로젝트 설명은 500자 이하여야 합니다.")
         String description
 ) {
 }

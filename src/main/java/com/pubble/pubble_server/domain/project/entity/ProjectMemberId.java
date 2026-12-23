@@ -1,5 +1,6 @@
 package com.pubble.pubble_server.domain.project.entity;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -9,7 +10,7 @@ import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
 
-// mp_project_member의 복합키 (project_id + member_id)
+// 프로젝트 멤버 복합키 (project_id, member_id)
 @Embeddable
 @Getter
 @EqualsAndHashCode
@@ -17,6 +18,9 @@ import java.io.Serializable;
 @AllArgsConstructor
 public class ProjectMemberId implements Serializable {
 
+    @Column(name = "project_id")
     private Long projectId;
+
+    @Column(name = "member_id")
     private Long memberId;
 }

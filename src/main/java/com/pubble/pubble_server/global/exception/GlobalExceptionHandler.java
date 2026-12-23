@@ -1,44 +1,61 @@
 package com.pubble.pubble_server.global.exception;
 
+import com.pubble.pubble_server.global.response.ApiResponse;
+import com.pubble.pubble_server.global.response.ApiResponse.FieldErrorDetail;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.util.List;
+
+// 예외를 공통 응답(ApiResponse)으로 변환
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // 직접 던진 비즈니스 예외
-    @ExceptionHandler(CustomException.class)
-    public ResponseEntity<ErrorResponse> handleCustomException(CustomException e) {
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ApiResponse<Object>> handleBusinessException(BusinessException e) {
         ErrorCode errorCode = e.getErrorCode();
-        return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.of(errorCode));
+        return ResponseEntity.status(errorCode.getStatus()).body(ApiResponse.error(errorCode, e.getMessage(), e.getData()));
     }
 
-    // @Valid 검증 실패 → 첫 번째 메시지를 응답
+    // 요청 바디 검증 실패: 필드별 사유를 errors에 담는다
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e) {
-        String message = e.getBindingResult().getFieldErrors().stream()
-                .findFirst()
-                .map(error -> error.getDefaultMessage())
-                .orElse(ErrorCode.INVALID_INPUT.getMessage());
-        return ResponseEntity.badRequest().body(ErrorResponse.of(ErrorCode.INVALID_INPUT, message));
+    public ResponseEntity<ApiResponse<Void>> handleMethodArgumentNotValid(MethodArgumentNotValidException e) {
+        List<FieldErrorDetail> errors = e.getBindingResult().getFieldErrors().stream()
+                .map(error -> new FieldErrorDetail(error.getField(), error.getDefaultMessage()))
+                .toList();
+        return ResponseEntity.status(ErrorCode.INVALID_REQUEST.getStatus())
+                .body(ApiResponse.error(ErrorCode.INVALID_REQUEST, errors));
     }
 
-    // X-Member-Id 헤더 누락
-    @ExceptionHandler(MissingRequestHeaderException.class)
-    public ResponseEntity<ErrorResponse> handleMissingHeader(MissingRequestHeaderException e) {
-        return ResponseEntity.badRequest()
-                .body(ErrorResponse.of(ErrorCode.MISSING_HEADER, e.getHeaderName() + " 헤더가 필요합니다."));
+    // 경로·쿼리 값 형식 오류, 범위 위반, 읽을 수 없는 바디
+    @ExceptionHandler({
+            HandlerMethodValidationException.class,
+            MethodArgumentTypeMismatchException.class,
+            MissingServletRequestParameterException.class,
+            HttpMessageNotReadableException.class
+    })
+    public ResponseEntity<ApiResponse<Void>> handleInvalidRequest(Exception e) {
+        ErrorCode errorCode = ErrorCode.INVALID_REQUEST;
+        return ResponseEntity.status(errorCode.getStatus()).body(ApiResponse.error(errorCode, errorCode.getMessage()));
     }
 
-    // 그 외 예상 못 한 예외
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleException(Exception e) {
-        log.error("Unhandled exception", e);
-        return ResponseEntity.internalServerError().body(ErrorResponse.of(ErrorCode.INTERNAL_SERVER_ERROR));
+    public ResponseEntity<?> handleException(Exception e) {
+        // 없는 경로(404)·허용 안 된 메서드(405) 등 Spring 기본 예외는 명세에 코드가 없어 기본 응답을 유지
+        if (e instanceof ErrorResponse errorResponse) {
+            return ResponseEntity.status(errorResponse.getStatusCode()).body(errorResponse.getBody());
+        }
+        log.error("처리되지 않은 예외", e);
+        ErrorCode errorCode = ErrorCode.INTERNAL_SERVER_ERROR;
+        return ResponseEntity.status(errorCode.getStatus()).body(ApiResponse.error(errorCode, errorCode.getMessage()));
     }
 }

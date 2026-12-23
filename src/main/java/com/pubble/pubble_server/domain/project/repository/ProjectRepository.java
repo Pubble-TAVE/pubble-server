@@ -5,8 +5,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
 
+// 임시: 프로젝트 파트 병합 시 교체
 public interface ProjectRepository extends JpaRepository<Project, Long> {
 
-    // 삭제되지 않은 프로젝트만 조회
     Optional<Project> findByIdAndDeletedAtIsNull(Long id);
 }

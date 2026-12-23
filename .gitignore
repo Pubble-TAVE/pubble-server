@@ -41,7 +41,11 @@ out/
 *.yml
 !.github/workflows/*.yml
 !src/main/resources/application.yml
+!docker-compose.yml
 *.yaml
+
+AGENTS.md
+docs/
 
 ### Env ###
 .env

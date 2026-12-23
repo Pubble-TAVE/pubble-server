@@ -10,7 +10,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-// TODO: 회원 담당 팀원이 만든 Member가 생기면 그쪽으로 합치기 (프로젝트 CRUD용 최소 버전)
+// 회원 (tb_member)
+// 임시: 회원 파트 병합 전 최소 매핑. 병합 시 회원 파트 엔티티로 교체
 @Entity
 @Table(name = "tb_member")
 @Getter
@@ -21,18 +22,20 @@ public class Member {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(name = "email", nullable = false)
     private String email;
 
-    @Column(nullable = false)
+    @Column(name = "password")
     private String password;
 
-    @Column(nullable = false, length = 100)
+    @Column(name = "name", nullable = false, length = 100)
     private String name;
 
-    public Member(String email, String password, String name) {
-        this.email = email;
-        this.password = password;
-        this.name = name;
+    // 임시: 회원가입 구현 전 테스트 데이터 생성용
+    public static Member create(String email, String name) {
+        Member member = new Member();
+        member.email = email;
+        member.name = name;
+        return member;
     }
 }

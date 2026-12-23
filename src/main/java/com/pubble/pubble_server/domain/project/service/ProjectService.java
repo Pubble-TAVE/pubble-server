@@ -1,23 +1,30 @@
 package com.pubble.pubble_server.domain.project.service;
 
 import com.pubble.pubble_server.domain.member.entity.Member;
+import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
-import com.pubble.pubble_server.domain.project.dto.ProjectCreateRequest;
+import com.pubble.pubble_server.domain.project.dto.CreateProjectRequest;
+import com.pubble.pubble_server.domain.project.dto.DeleteProjectResponse;
 import com.pubble.pubble_server.domain.project.dto.ProjectResponse;
-import com.pubble.pubble_server.domain.project.dto.ProjectUpdateRequest;
+import com.pubble.pubble_server.domain.project.dto.UpdateProjectRequest;
 import com.pubble.pubble_server.domain.project.entity.Project;
 import com.pubble.pubble_server.domain.project.entity.ProjectMember;
 import com.pubble.pubble_server.domain.project.entity.ProjectMemberId;
-import com.pubble.pubble_server.domain.project.entity.ProjectRole;
+import com.pubble.pubble_server.domain.project.entity.ProjectMemberRole;
+import com.pubble.pubble_server.domain.project.exception.ProjectAccessDeniedException;
+import com.pubble.pubble_server.domain.project.exception.ProjectLeaderOnlyException;
+import com.pubble.pubble_server.domain.project.exception.ProjectNotFoundException;
 import com.pubble.pubble_server.domain.project.repository.ProjectMemberRepository;
 import com.pubble.pubble_server.domain.project.repository.ProjectRepository;
-import com.pubble.pubble_server.global.exception.CustomException;
-import com.pubble.pubble_server.global.exception.ErrorCode;
+import com.pubble.pubble_server.global.exception.NoFieldsToUpdateException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -28,69 +35,77 @@ public class ProjectService {
     private final ProjectMemberRepository projectMemberRepository;
     private final MemberRepository memberRepository;
 
-    // 생성: 프로젝트 저장 + 만든 사람을 LEADER로 등록 (한 트랜잭션)
+    // 프로젝트 생성: 프로젝트 저장 + 만든 사람을 LEADER로 등록 (한 트랜잭션)
     @Transactional
-    public ProjectResponse createProject(Long memberId, ProjectCreateRequest request) {
+    public ProjectResponse createProject(Long memberId, CreateProjectRequest request) {
         Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
+                .orElseThrow(MemberNotFoundException::new);
+        LocalDateTime now = now();
 
-        Project project = projectRepository.save(new Project(request.name(), request.description()));
-        projectMemberRepository.save(new ProjectMember(project, member, ProjectRole.LEADER));
+        Project project = projectRepository.save(Project.create(request.name(), request.description(), now));
+        projectMemberRepository.save(ProjectMember.create(project, member, ProjectMemberRole.LEADER, now));
 
-        return ProjectResponse.of(project, ProjectRole.LEADER);
+        return ProjectResponse.of(project, ProjectMemberRole.LEADER);
     }
 
-    // 목록 조회: 내가 속한 프로젝트만
+    // 내 프로젝트 목록: 내가 팀원인 프로젝트만 (최신순)
     public List<ProjectResponse> getMyProjects(Long memberId) {
         return projectMemberRepository.findAllActiveByMemberId(memberId).stream()
-                .map(pm -> ProjectResponse.of(pm.getProject(), pm.getRole()))
+                .map(projectMember -> ProjectResponse.of(projectMember.getProject(), projectMember.getRole()))
                 .toList();
     }
 
-    // 단건 조회: 프로젝트 멤버만 볼 수 있음
+    // 프로젝트 조회: 팀원만 가능
     public ProjectResponse getProject(Long memberId, Long projectId) {
         Project project = findActiveProject(projectId);
-        ProjectMember projectMember = findProjectMember(projectId, memberId);
-
+        ProjectMember projectMember = validateMember(projectId, memberId);
         return ProjectResponse.of(project, projectMember.getRole());
     }
 
-    // 수정: LEADER만 가능
+    // 프로젝트 수정: 리더만 가능, 보낸 필드만 수정 (더티 체킹)
     @Transactional
-    public ProjectResponse updateProject(Long memberId, Long projectId, ProjectUpdateRequest request) {
+    public ProjectResponse updateProject(Long memberId, Long projectId, UpdateProjectRequest request) {
+        if (request.hasNoFields()) {
+            throw new NoFieldsToUpdateException();
+        }
         Project project = findActiveProject(projectId);
-        ProjectMember projectMember = findProjectMember(projectId, memberId);
-        validateLeader(projectMember);
+        ProjectMember projectMember = validateLeader(projectId, memberId, ProjectLeaderOnlyException::forUpdate);
 
-        project.update(request.name(), request.description()); // 더티 체킹으로 UPDATE
-        projectRepository.flush(); // 응답에 바뀐 수정일(u_date)을 담으려고 바로 반영
-
+        project.update(request.name(), request.description(), now());
         return ProjectResponse.of(project, projectMember.getRole());
     }
 
-    // 삭제: LEADER만 가능, 소프트 삭제
+    // 프로젝트 삭제(soft delete): 리더만 가능, 삭제 시각만 기록하고 이후 조회에서 제외
     @Transactional
-    public void deleteProject(Long memberId, Long projectId) {
+    public DeleteProjectResponse deleteProject(Long memberId, Long projectId) {
         Project project = findActiveProject(projectId);
-        ProjectMember projectMember = findProjectMember(projectId, memberId);
-        validateLeader(projectMember);
+        validateLeader(projectId, memberId, ProjectLeaderOnlyException::forDelete);
 
-        project.delete();
+        project.delete(now());
+        return DeleteProjectResponse.from(project);
     }
 
     private Project findActiveProject(Long projectId) {
         return projectRepository.findByIdAndDeletedAtIsNull(projectId)
-                .orElseThrow(() -> new CustomException(ErrorCode.PROJECT_NOT_FOUND));
+                .orElseThrow(ProjectNotFoundException::new);
     }
 
-    private ProjectMember findProjectMember(Long projectId, Long memberId) {
+    // 팀원이 아니면 403 PROJECT_ACCESS_DENIED
+    private ProjectMember validateMember(Long projectId, Long memberId) {
         return projectMemberRepository.findById(new ProjectMemberId(projectId, memberId))
-                .orElseThrow(() -> new CustomException(ErrorCode.PROJECT_ACCESS_DENIED));
+                .orElseThrow(ProjectAccessDeniedException::new);
     }
 
-    private void validateLeader(ProjectMember projectMember) {
+    // 팀원이 아니면 PROJECT_ACCESS_DENIED, 팀원이지만 리더가 아니면 PROJECT_LEADER_ONLY
+    private ProjectMember validateLeader(Long projectId, Long memberId, Supplier<ProjectLeaderOnlyException> leaderOnlyException) {
+        ProjectMember projectMember = validateMember(projectId, memberId);
         if (!projectMember.isLeader()) {
-            throw new CustomException(ErrorCode.NOT_PROJECT_LEADER);
+            throw leaderOnlyException.get();
         }
+        return projectMember;
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
     }
 }
