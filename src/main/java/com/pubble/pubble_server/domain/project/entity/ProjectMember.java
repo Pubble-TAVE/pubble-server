@@ -18,7 +18,6 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 // 프로젝트 멤버 (mp_project_member)
-// 임시: 프로젝트 파트 병합 전 최소 매핑. 병합 시 프로젝트 파트 엔티티로 교체
 @Entity
 @Table(name = "mp_project_member")
 @Getter
@@ -45,7 +44,7 @@ public class ProjectMember {
     @Column(name = "c_date", columnDefinition = "DATETIME")
     private LocalDateTime createdAt;
 
-    // 임시: 프로젝트 참여 구현 전 테스트 데이터 생성용
+    // project, member 둘 다 id가 있는(저장된) 상태여야 함
     public static ProjectMember create(Project project, Member member, ProjectMemberRole role, LocalDateTime now) {
         ProjectMember projectMember = new ProjectMember();
         projectMember.id = new ProjectMemberId(project.getId(), member.getId());
@@ -54,5 +53,9 @@ public class ProjectMember {
         projectMember.role = role;
         projectMember.createdAt = now;
         return projectMember;
+    }
+
+    public boolean isLeader() {
+        return this.role == ProjectMemberRole.LEADER;
     }
 }

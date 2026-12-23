@@ -13,7 +13,6 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 // 프로젝트 (tb_project)
-// 임시: 프로젝트 파트 병합 전 최소 매핑. 병합 시 프로젝트 파트 엔티티로 교체
 @Entity
 @Table(name = "tb_project")
 @Getter
@@ -36,18 +35,34 @@ public class Project {
     @Column(name = "d_date", columnDefinition = "DATETIME")
     private LocalDateTime deletedAt;
 
-    @Column(name = "description")
+    // ERD에 타입이 없어 임시로 500자
+    @Column(name = "description", length = 500)
     private String description;
 
-    // 임시: 프로젝트 생성 구현 전 테스트 데이터 생성용
     public static Project create(String name, LocalDateTime now) {
+        return create(name, null, now);
+    }
+
+    public static Project create(String name, String description, LocalDateTime now) {
         Project project = new Project();
         project.name = name;
+        project.description = description;
         project.createdAt = now;
         return project;
     }
 
-    // 임시: 프로젝트 삭제 구현 전 테스트 데이터 생성용
+    // 보낸 값(null 아님)만 수정
+    public void update(String name, String description, LocalDateTime now) {
+        if (name != null) {
+            this.name = name;
+        }
+        if (description != null) {
+            this.description = description;
+        }
+        this.updatedAt = now;
+    }
+
+    // soft delete: 삭제 시각만 기록
     public void delete(LocalDateTime now) {
         this.deletedAt = now;
     }

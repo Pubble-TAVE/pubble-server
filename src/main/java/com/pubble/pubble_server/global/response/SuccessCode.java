@@ -9,6 +9,12 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum SuccessCode {
 
+    PROJECT_CREATE_SUCCESS(HttpStatus.CREATED, "프로젝트가 생성되었습니다."),
+    PROJECT_LIST_READ_SUCCESS(HttpStatus.OK, "프로젝트 목록 조회에 성공했습니다."),
+    PROJECT_READ_SUCCESS(HttpStatus.OK, "프로젝트 조회에 성공했습니다."),
+    PROJECT_UPDATE_SUCCESS(HttpStatus.OK, "프로젝트가 수정되었습니다."),
+    PROJECT_DELETE_SUCCESS(HttpStatus.OK, "프로젝트가 삭제되었습니다."),
+
     MEETING_CREATE_SUCCESS(HttpStatus.CREATED, "회의가 생성되었습니다."),
     MEETING_LIST_READ_SUCCESS(HttpStatus.OK, "회의 목록 조회에 성공했습니다."),
     MEETING_READ_SUCCESS(HttpStatus.OK, "회의 조회에 성공했습니다."),

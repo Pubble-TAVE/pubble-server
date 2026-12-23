@@ -14,7 +14,10 @@ public enum ErrorCode {
     NOT_PROJECT_MEMBER_INCLUDED(HttpStatus.BAD_REQUEST, "프로젝트 팀원이 아닌 회원이 포함되어 있습니다."),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증 정보가 유효하지 않습니다."),
 
+    MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
+
     PROJECT_ACCESS_DENIED(HttpStatus.FORBIDDEN, "해당 프로젝트에 접근 권한이 없습니다."),
+    PROJECT_LEADER_ONLY(HttpStatus.FORBIDDEN, "프로젝트 리더만 요청할 수 있습니다."),
     PROJECT_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다."),
 
     MEETING_ACCESS_DENIED(HttpStatus.FORBIDDEN, "해당 회의에 접근 권한이 없습니다."),
