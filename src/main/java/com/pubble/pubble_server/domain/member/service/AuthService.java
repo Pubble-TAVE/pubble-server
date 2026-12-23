@@ -3,9 +3,12 @@ package com.pubble.pubble_server.domain.member.service;
 import com.pubble.pubble_server.domain.member.dto.LoginRequest;
 import com.pubble.pubble_server.domain.member.dto.LoginResponse;
 import com.pubble.pubble_server.domain.member.dto.LogoutRequest;
+import com.pubble.pubble_server.domain.member.dto.ReissueTokenRequest;
+import com.pubble.pubble_server.domain.member.dto.TokenResponse;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.entity.RefreshToken;
 import com.pubble.pubble_server.domain.member.exception.InvalidCredentialsException;
+import com.pubble.pubble_server.domain.member.exception.InvalidRefreshTokenException;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
 import com.pubble.pubble_server.domain.member.repository.RefreshTokenRepository;
 import com.pubble.pubble_server.global.security.JwtProperties;
@@ -56,15 +59,39 @@ public class AuthService {
                 .ifPresent(refreshTokenRepository::delete);
     }
 
+    // 유효한 Refresh Token을 새 Access·Refresh Token으로 교체한다
+    @Transactional
+    public TokenResponse reissue(ReissueTokenRequest request) {
+        String token = request.refreshToken();
+        if (!jwtTokenProvider.validateToken(token) || !jwtTokenProvider.isRefreshToken(token)) {
+            throw new InvalidRefreshTokenException();
+        }
+
+        Long memberId = jwtTokenProvider.getMemberId(token);
+        memberRepository.findByIdAndDeletedAtIsNull(memberId)
+                .orElseThrow(InvalidRefreshTokenException::new);
+        RefreshToken saved = refreshTokenRepository.findByMemberIdAndToken(memberId, token)
+                .orElseThrow(InvalidRefreshTokenException::new);
+
+        String newAccessToken = jwtTokenProvider.createAccessToken(memberId);
+        String newRefreshToken = jwtTokenProvider.createRefreshToken(memberId);
+        saved.update(newRefreshToken, refreshExpiredAt());
+        return new TokenResponse(newAccessToken, newRefreshToken);
+    }
+
     private void saveOrUpdateRefreshToken(Long memberId, String token) {
-        LocalDateTime expiredAt = LocalDateTime.ofInstant(
-                Instant.now().plusMillis(jwtProperties.expiration().refresh()),
-                ZoneId.systemDefault()
-        );
+        LocalDateTime expiredAt = refreshExpiredAt();
         refreshTokenRepository.findById(memberId)
                 .ifPresentOrElse(
                         existing -> existing.update(token, expiredAt),
                         () -> refreshTokenRepository.save(new RefreshToken(memberId, token, expiredAt))
                 );
+    }
+
+    private LocalDateTime refreshExpiredAt() {
+        return LocalDateTime.ofInstant(
+                Instant.now().plusMillis(jwtProperties.expiration().refresh()),
+                ZoneId.systemDefault()
+        );
     }
 }

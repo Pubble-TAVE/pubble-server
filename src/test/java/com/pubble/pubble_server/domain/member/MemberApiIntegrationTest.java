@@ -83,7 +83,25 @@ class MemberApiIntegrationTest {
         assertThat(jwtTokenProvider.isRefreshToken(refreshToken)).isTrue();
         assertThat(refreshTokenRepository.findByMemberIdAndToken(saved.getId(), refreshToken)).isPresent();
 
-        String logoutRequest = "{\"refreshToken\": \"%s\"}".formatted(refreshToken);
+        String reissueResponse = mockMvc.perform(post("/api/auth/token/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"%s\"}".formatted(refreshToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("AUTH_TOKEN_REISSUE_SUCCESS"))
+                .andReturn().getResponse().getContentAsString();
+        String reissuedAccessToken = JsonPath.read(reissueResponse, "$.data.accessToken");
+        String reissuedRefreshToken = JsonPath.read(reissueResponse, "$.data.refreshToken");
+        assertThat(jwtTokenProvider.isAccessToken(reissuedAccessToken)).isTrue();
+        assertThat(jwtTokenProvider.isRefreshToken(reissuedRefreshToken)).isTrue();
+        assertThat(reissuedRefreshToken).isNotEqualTo(refreshToken);
+        assertThat(refreshTokenRepository.findByMemberIdAndToken(saved.getId(), reissuedRefreshToken)).isPresent();
+        mockMvc.perform(post("/api/auth/token/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"%s\"}".formatted(refreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+
+        String logoutRequest = "{\"refreshToken\": \"%s\"}".formatted(reissuedRefreshToken);
         mockMvc.perform(post("/api/auth/logout")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(logoutRequest))
@@ -152,12 +170,18 @@ class MemberApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String accessToken = JsonPath.read(loginResponse, "$.data.accessToken");
+        String refreshToken = JsonPath.read(loginResponse, "$.data.refreshToken");
 
         mockMvc.perform(delete("/api/users/me").header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isNoContent());
 
         assertThat(memberRepository.findById(member.getId()).orElseThrow().getDeletedAt()).isNotNull();
         assertThat(refreshTokenRepository.findById(member.getId())).isEmpty();
+        mockMvc.perform(post("/api/auth/token/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"%s\"}".formatted(refreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
         mockMvc.perform(get("/api/users/me").header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));

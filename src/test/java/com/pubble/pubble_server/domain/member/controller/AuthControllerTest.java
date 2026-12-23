@@ -1,10 +1,12 @@
 package com.pubble.pubble_server.domain.member.controller;
 
-import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
-import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
 import com.pubble.pubble_server.domain.member.dto.LoginRequest;
 import com.pubble.pubble_server.domain.member.dto.LoginResponse;
 import com.pubble.pubble_server.domain.member.dto.LogoutRequest;
+import com.pubble.pubble_server.domain.member.dto.ReissueTokenRequest;
+import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
+import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
+import com.pubble.pubble_server.domain.member.dto.TokenResponse;
 import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
 import com.pubble.pubble_server.domain.member.exception.InvalidCredentialsException;
 import com.pubble.pubble_server.domain.member.service.AuthService;
@@ -137,6 +139,29 @@ class AuthControllerTest {
     @Test
     void 로그아웃_토큰이_비면_400() throws Exception {
         mockMvc.perform(post("/api/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \" \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void 토큰_재발급_성공시_새_토큰_쌍을_반환한다() throws Exception {
+        given(authService.reissue(any(ReissueTokenRequest.class)))
+                .willReturn(new TokenResponse("new-access-token", "new-refresh-token"));
+
+        mockMvc.perform(post("/api/auth/token/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"refresh-token\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("AUTH_TOKEN_REISSUE_SUCCESS"))
+                .andExpect(jsonPath("$.data.accessToken").value("new-access-token"))
+                .andExpect(jsonPath("$.data.refreshToken").value("new-refresh-token"));
+    }
+
+    @Test
+    void 토큰_재발급시_리프레시_토큰이_비면_400() throws Exception {
+        mockMvc.perform(post("/api/auth/token/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refreshToken\": \" \"}"))
                 .andExpect(status().isBadRequest())

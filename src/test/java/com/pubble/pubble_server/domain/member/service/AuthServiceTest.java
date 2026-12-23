@@ -3,9 +3,12 @@ package com.pubble.pubble_server.domain.member.service;
 import com.pubble.pubble_server.domain.member.dto.LoginRequest;
 import com.pubble.pubble_server.domain.member.dto.LoginResponse;
 import com.pubble.pubble_server.domain.member.dto.LogoutRequest;
+import com.pubble.pubble_server.domain.member.dto.ReissueTokenRequest;
+import com.pubble.pubble_server.domain.member.dto.TokenResponse;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.entity.RefreshToken;
 import com.pubble.pubble_server.domain.member.exception.InvalidCredentialsException;
+import com.pubble.pubble_server.domain.member.exception.InvalidRefreshTokenException;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
 import com.pubble.pubble_server.domain.member.repository.RefreshTokenRepository;
 import com.pubble.pubble_server.global.security.JwtProperties;
@@ -123,6 +126,57 @@ class AuthServiceTest {
 
         verify(jwtTokenProvider, never()).getMemberId("invalid-token");
         verify(refreshTokenRepository, never()).delete(any());
+    }
+
+    @Test
+    void 유효한_리프레시_토큰이면_새_토큰_쌍으로_교체한다() {
+        Member member = member();
+        RefreshToken saved = new RefreshToken(7L, "old-refresh-token", java.time.LocalDateTime.now().plusDays(1));
+        given(jwtTokenProvider.validateToken("old-refresh-token")).willReturn(true);
+        given(jwtTokenProvider.isRefreshToken("old-refresh-token")).willReturn(true);
+        given(jwtTokenProvider.getMemberId("old-refresh-token")).willReturn(7L);
+        given(memberRepository.findByIdAndDeletedAtIsNull(7L)).willReturn(Optional.of(member));
+        given(refreshTokenRepository.findByMemberIdAndToken(7L, "old-refresh-token")).willReturn(Optional.of(saved));
+        given(jwtTokenProvider.createAccessToken(7L)).willReturn("new-access-token");
+        given(jwtTokenProvider.createRefreshToken(7L)).willReturn("new-refresh-token");
+
+        TokenResponse response = authService.reissue(new ReissueTokenRequest("old-refresh-token"));
+
+        assertThat(response.accessToken()).isEqualTo("new-access-token");
+        assertThat(response.refreshToken()).isEqualTo("new-refresh-token");
+        assertThat(saved.getToken()).isEqualTo("new-refresh-token");
+        assertThat(saved.getExpiredAt()).isAfter(java.time.LocalDateTime.now());
+    }
+
+    @Test
+    void 유효하지_않거나_액세스_타입인_토큰은_재발급할_수_없다() {
+        given(jwtTokenProvider.validateToken("invalid-token")).willReturn(false);
+
+        assertThatThrownBy(() -> authService.reissue(new ReissueTokenRequest("invalid-token")))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+
+        given(jwtTokenProvider.validateToken("access-token")).willReturn(true);
+        given(jwtTokenProvider.isRefreshToken("access-token")).willReturn(false);
+
+        assertThatThrownBy(() -> authService.reissue(new ReissueTokenRequest("access-token")))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void 저장되지_않았거나_탈퇴한_회원의_리프레시_토큰은_재발급할_수_없다() {
+        given(jwtTokenProvider.validateToken("refresh-token")).willReturn(true);
+        given(jwtTokenProvider.isRefreshToken("refresh-token")).willReturn(true);
+        given(jwtTokenProvider.getMemberId("refresh-token")).willReturn(7L);
+        given(memberRepository.findByIdAndDeletedAtIsNull(7L)).willReturn(Optional.of(member()));
+        given(refreshTokenRepository.findByMemberIdAndToken(7L, "refresh-token")).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.reissue(new ReissueTokenRequest("refresh-token")))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+
+        given(memberRepository.findByIdAndDeletedAtIsNull(7L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.reissue(new ReissueTokenRequest("refresh-token")))
+                .isInstanceOf(InvalidRefreshTokenException.class);
     }
 
     private Member member() {

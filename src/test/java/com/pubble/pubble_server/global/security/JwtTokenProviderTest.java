@@ -38,4 +38,23 @@ class JwtTokenProviderTest {
 
         assertThat(jwtTokenProvider.validateToken(token)).isFalse();
     }
+
+    @Test
+    void 만료된_리프레시_토큰은_유효하지_않다() {
+        JwtTokenProvider expiredTokenProvider = new JwtTokenProvider(
+                new JwtProperties(SECRET, new JwtProperties.Expiration(60_000L, -1L))
+        );
+
+        String token = expiredTokenProvider.createRefreshToken(7L);
+
+        assertThat(expiredTokenProvider.validateToken(token)).isFalse();
+    }
+
+    @Test
+    void 연속_발급한_리프레시_토큰은_서로_다르다() {
+        String first = jwtTokenProvider.createRefreshToken(7L);
+        String second = jwtTokenProvider.createRefreshToken(7L);
+
+        assertThat(second).isNotEqualTo(first);
+    }
 }

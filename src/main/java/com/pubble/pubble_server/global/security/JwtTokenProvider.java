@@ -11,6 +11,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.UUID;
 
 // 회원 인증용 Access·Refresh JWT를 생성하고 검증한다
 @Component
@@ -55,6 +56,7 @@ public class JwtTokenProvider {
     private String createToken(Long memberId, String tokenType, long validityMillis) {
         Instant now = Instant.now();
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(memberId))
                 .claim(CLAIM_TOKEN_TYPE, tokenType)
                 .issuedAt(Date.from(now))

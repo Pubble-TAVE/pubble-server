@@ -14,6 +14,7 @@ public enum ErrorCode {
     NOT_PROJECT_MEMBER_INCLUDED(HttpStatus.BAD_REQUEST, "프로젝트 팀원이 아닌 회원이 포함되어 있습니다."),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증 정보가 유효하지 않습니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
+    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "리프레시 토큰이 유효하지 않습니다."),
 
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
 

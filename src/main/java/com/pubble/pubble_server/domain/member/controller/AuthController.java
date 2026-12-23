@@ -3,8 +3,10 @@ package com.pubble.pubble_server.domain.member.controller;
 import com.pubble.pubble_server.domain.member.dto.LoginRequest;
 import com.pubble.pubble_server.domain.member.dto.LoginResponse;
 import com.pubble.pubble_server.domain.member.dto.LogoutRequest;
+import com.pubble.pubble_server.domain.member.dto.ReissueTokenRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
+import com.pubble.pubble_server.domain.member.dto.TokenResponse;
 import com.pubble.pubble_server.domain.member.service.AuthService;
 import com.pubble.pubble_server.domain.member.service.MemberService;
 import com.pubble.pubble_server.global.response.ApiResponse;
@@ -18,7 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-// 회원가입 API 컨트롤러
+// 회원가입과 토큰 인증 API 컨트롤러
 @Tag(name = "Auth", description = "인증 API")
 @RestController
 @RequiredArgsConstructor
@@ -49,5 +51,13 @@ public class AuthController {
     public ResponseEntity<Void> logout(@Valid @RequestBody LogoutRequest request) {
         authService.logout(request);
         return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "토큰 재발급", description = "유효한 Refresh Token을 새 Access·Refresh Token으로 교체한다.")
+    @PostMapping("/api/auth/token/refresh")
+    public ResponseEntity<ApiResponse<TokenResponse>> reissue(@Valid @RequestBody ReissueTokenRequest request) {
+        SuccessCode successCode = SuccessCode.AUTH_TOKEN_REISSUE_SUCCESS;
+        return ResponseEntity.status(successCode.getStatus())
+                .body(ApiResponse.success(successCode, authService.reissue(request)));
     }
 }
