@@ -10,8 +10,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-// 회원 (tb_member)
-// 임시: 회원 파트 병합 전 최소 매핑. 병합 시 회원 파트 엔티티로 교체
+// 회원 정보를 관리하는 엔티티
 @Entity
 @Table(name = "tb_member")
 @Getter
@@ -31,11 +30,17 @@ public class Member {
     @Column(name = "name", nullable = false, length = 100)
     private String name;
 
-    // 임시: 회원가입 구현 전 테스트 데이터 생성용
-    public static Member create(String email, String name) {
+    // 회원을 생성한다
+    public static Member create(String email, String password, String name) {
         Member member = new Member();
         member.email = email;
+        member.password = password;
         member.name = name;
         return member;
+    }
+
+    // 회의 파트 테스트 데이터 생성을 위한 기존 팩토리
+    public static Member create(String email, String name) {
+        return create(email, null, name);
     }
 }
