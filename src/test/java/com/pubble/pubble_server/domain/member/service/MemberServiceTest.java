@@ -2,8 +2,10 @@ package com.pubble.pubble_server.domain.member.service;
 
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
+import com.pubble.pubble_server.domain.member.dto.MemberResponse;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
+import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
 import com.pubble.pubble_server.domain.member.exception.PasswordMismatchException;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +17,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -86,6 +90,26 @@ class MemberServiceTest {
         given(memberRepository.saveAndFlush(any(Member.class))).willThrow(new DataIntegrityViolationException("duplicate"));
 
         assertThatThrownBy(() -> memberService.register(request)).isInstanceOf(EmailAlreadyExistsException.class);
+    }
+
+    @Test
+    void 내_정보를_조회한다() {
+        Member member = Member.create("member@pubble.com", "encoded-password", "퍼블이");
+        ReflectionTestUtils.setField(member, "id", 7L);
+        given(memberRepository.findById(7L)).willReturn(Optional.of(member));
+
+        MemberResponse response = memberService.getMyInfo(7L);
+
+        assertThat(response.memberId()).isEqualTo(7L);
+        assertThat(response.email()).isEqualTo("member@pubble.com");
+        assertThat(response.nickname()).isEqualTo("퍼블이");
+    }
+
+    @Test
+    void 내_정보_조회시_회원이_없으면_예외() {
+        given(memberRepository.findById(7L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> memberService.getMyInfo(7L)).isInstanceOf(MemberNotFoundException.class);
     }
 
     private RegisterMemberRequest request(String email, String password, String passwordConfirm, String nickname) {

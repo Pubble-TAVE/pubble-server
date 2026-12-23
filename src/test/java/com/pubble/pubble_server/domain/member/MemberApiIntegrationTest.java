@@ -13,6 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -22,6 +23,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class MemberApiIntegrationTest {
+
+    private static final String MEMBER_HEADER = "X-Member-Id";
 
     @Autowired
     private MockMvc mockMvc;
@@ -60,5 +63,24 @@ class MemberApiIntegrationTest {
                         .content(request))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
+    }
+
+    @Test
+    void 인증된_회원은_내_정보를_조회한다() throws Exception {
+        Member member = memberRepository.save(Member.create("my-info@pubble.com", "encoded-password", "내정보"));
+
+        mockMvc.perform(get("/api/users/me").header(MEMBER_HEADER, member.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("MEMBER_READ_SUCCESS"))
+                .andExpect(jsonPath("$.data.memberId").value(member.getId()))
+                .andExpect(jsonPath("$.data.email").value("my-info@pubble.com"))
+                .andExpect(jsonPath("$.data.nickname").value("내정보"));
+    }
+
+    @Test
+    void 존재하지_않는_회원의_내_정보는_404() throws Exception {
+        mockMvc.perform(get("/api/users/me").header(MEMBER_HEADER, Long.MAX_VALUE))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
     }
 }

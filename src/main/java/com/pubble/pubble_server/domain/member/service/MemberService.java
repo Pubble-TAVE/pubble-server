@@ -2,8 +2,10 @@ package com.pubble.pubble_server.domain.member.service;
 
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
+import com.pubble.pubble_server.domain.member.dto.MemberResponse;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
+import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
 import com.pubble.pubble_server.domain.member.exception.PasswordMismatchException;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
@@ -37,5 +39,11 @@ public class MemberService {
         } catch (DataIntegrityViolationException e) {
             throw new EmailAlreadyExistsException();
         }
+    }
+
+    // 인증된 회원의 기본 정보를 조회한다
+    public MemberResponse getMyInfo(Long memberId) {
+        Member member = memberRepository.findById(memberId).orElseThrow(MemberNotFoundException::new);
+        return MemberResponse.from(member);
     }
 }
