@@ -10,6 +10,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
+
 // 회원 정보를 관리하는 엔티티
 @Entity
 @Table(name = "tb_member")
@@ -30,6 +32,9 @@ public class Member {
     @Column(name = "name", nullable = false, length = 100)
     private String name;
 
+    @Column(name = "d_date")
+    private LocalDateTime deletedAt;
+
     // 회원을 생성한다
     public static Member create(String email, String password, String name) {
         Member member = new Member();
@@ -46,5 +51,10 @@ public class Member {
 
     public void updateNickname(String nickname) {
         this.name = nickname;
+    }
+
+    // 회원 탈퇴 시각을 기록한다
+    public void withdraw(LocalDateTime deletedAt) {
+        this.deletedAt = deletedAt;
     }
 }

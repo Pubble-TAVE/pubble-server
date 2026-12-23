@@ -8,6 +8,8 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
+import java.time.LocalDateTime;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 // 회원 이메일 조회와 중복 확인 쿼리를 실제 MySQL에서 검증
@@ -33,5 +35,17 @@ class MemberRepositoryTest {
 
         assertThat(memberRepository.existsByEmail("member@pubble.com")).isTrue();
         assertThat(memberRepository.existsByEmail("missing@pubble.com")).isFalse();
+    }
+
+    @Test
+    void soft_delete된_회원은_활성_조회에서_제외되고_이메일은_중복으로_유지된다() {
+        Member member = Member.create("withdrawn@pubble.com", "encoded-password", "탈퇴회원");
+        member.withdraw(LocalDateTime.of(2026, 12, 23, 15, 0));
+        memberRepository.save(member);
+
+        assertThat(memberRepository.findById(member.getId())).contains(member);
+        assertThat(memberRepository.findByIdAndDeletedAtIsNull(member.getId())).isEmpty();
+        assertThat(memberRepository.findByEmailAndDeletedAtIsNull("withdrawn@pubble.com")).isEmpty();
+        assertThat(memberRepository.existsByEmail("withdrawn@pubble.com")).isTrue();
     }
 }

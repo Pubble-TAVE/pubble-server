@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -93,5 +94,12 @@ class MemberControllerTest {
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"nickname\": \"%s\"}".formatted("가".repeat(21))))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 회원탈퇴_성공시_204() throws Exception {
+        mockMvc.perform(delete("/api/users/me").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isNoContent());
+        org.mockito.Mockito.verify(memberService).withdraw(7L);
     }
 }

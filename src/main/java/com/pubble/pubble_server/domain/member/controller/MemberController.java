@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -41,5 +42,12 @@ public class MemberController {
         SuccessCode successCode = SuccessCode.MEMBER_UPDATE_SUCCESS;
         return ResponseEntity.status(successCode.getStatus())
                 .body(ApiResponse.success(successCode, memberService.updateMyInfo(memberId, request)));
+    }
+
+    @Operation(summary = "회원탈퇴", description = "인증된 회원을 soft delete하고 로그인 세션을 폐기한다.")
+    @DeleteMapping("/api/users/me")
+    public ResponseEntity<Void> withdraw(@CurrentMemberId Long memberId) {
+        memberService.withdraw(memberId);
+        return ResponseEntity.noContent().build();
     }
 }

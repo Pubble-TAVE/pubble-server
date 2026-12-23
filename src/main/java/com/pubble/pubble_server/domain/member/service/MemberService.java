@@ -6,14 +6,18 @@ import com.pubble.pubble_server.domain.member.dto.MemberResponse;
 import com.pubble.pubble_server.domain.member.dto.UpdateMemberRequest;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
+import com.pubble.pubble_server.domain.member.exception.MemberAlreadyWithdrawnException;
 import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
 import com.pubble.pubble_server.domain.member.exception.PasswordMismatchException;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
+import com.pubble.pubble_server.domain.member.repository.RefreshTokenRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
 
 // 회원 생성과 회원 정보 관리를 담당하는 서비스
 @Service
@@ -23,6 +27,7 @@ public class MemberService {
 
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
+    private final RefreshTokenRepository refreshTokenRepository;
 
     // 이메일 중복과 비밀번호 일치를 확인한 뒤 신규 회원을 생성한다
     @Transactional
@@ -44,15 +49,26 @@ public class MemberService {
 
     // 인증된 회원의 기본 정보를 조회한다
     public MemberResponse getMyInfo(Long memberId) {
-        Member member = memberRepository.findById(memberId).orElseThrow(MemberNotFoundException::new);
+        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId).orElseThrow(MemberNotFoundException::new);
         return MemberResponse.from(member);
     }
 
     // 인증된 회원의 닉네임을 변경한다
     @Transactional
     public MemberResponse updateMyInfo(Long memberId, UpdateMemberRequest request) {
-        Member member = memberRepository.findById(memberId).orElseThrow(MemberNotFoundException::new);
+        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId).orElseThrow(MemberNotFoundException::new);
         member.updateNickname(request.nickname());
         return MemberResponse.from(member);
+    }
+
+    // 회원을 soft delete하고 저장된 로그인 세션을 폐기한다
+    @Transactional
+    public void withdraw(Long memberId) {
+        Member member = memberRepository.findById(memberId).orElseThrow(MemberNotFoundException::new);
+        if (member.getDeletedAt() != null) {
+            throw new MemberAlreadyWithdrawnException();
+        }
+        member.withdraw(LocalDateTime.now());
+        refreshTokenRepository.deleteById(memberId);
     }
 }

@@ -51,7 +51,7 @@ class AuthServiceTest {
     @Test
     void 로그인시_토큰과_회원_요약을_반환하고_리프레시_토큰을_저장한다() {
         Member member = member();
-        given(memberRepository.findByEmail("member@pubble.com")).willReturn(Optional.of(member));
+        given(memberRepository.findByEmailAndDeletedAtIsNull("member@pubble.com")).willReturn(Optional.of(member));
         given(passwordEncoder.matches("password1234!", "encoded-password")).willReturn(true);
         given(jwtTokenProvider.createAccessToken(7L)).willReturn("access-token");
         given(jwtTokenProvider.createRefreshToken(7L)).willReturn("refresh-token");
@@ -74,7 +74,7 @@ class AuthServiceTest {
     void 다시_로그인하면_기존_리프레시_토큰을_갱신한다() {
         Member member = member();
         RefreshToken saved = new RefreshToken(7L, "old-token", java.time.LocalDateTime.now());
-        given(memberRepository.findByEmail("member@pubble.com")).willReturn(Optional.of(member));
+        given(memberRepository.findByEmailAndDeletedAtIsNull("member@pubble.com")).willReturn(Optional.of(member));
         given(passwordEncoder.matches("password1234!", "encoded-password")).willReturn(true);
         given(jwtTokenProvider.createAccessToken(7L)).willReturn("access-token");
         given(jwtTokenProvider.createRefreshToken(7L)).willReturn("new-token");
@@ -88,13 +88,13 @@ class AuthServiceTest {
 
     @Test
     void 이메일이_없거나_비밀번호가_다르면_같은_인증_실패_예외() {
-        given(memberRepository.findByEmail("missing@pubble.com")).willReturn(Optional.empty());
+        given(memberRepository.findByEmailAndDeletedAtIsNull("missing@pubble.com")).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("missing@pubble.com", "password1234!")))
                 .isInstanceOf(InvalidCredentialsException.class);
 
         Member member = member();
-        given(memberRepository.findByEmail("member@pubble.com")).willReturn(Optional.of(member));
+        given(memberRepository.findByEmailAndDeletedAtIsNull("member@pubble.com")).willReturn(Optional.of(member));
         given(passwordEncoder.matches("wrong-password", "encoded-password")).willReturn(false);
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("member@pubble.com", "wrong-password")))

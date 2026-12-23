@@ -16,6 +16,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -134,5 +135,41 @@ class MemberApiIntegrationTest {
                 .andExpect(jsonPath("$.data.nickname").value("새닉네임"));
 
         assertThat(memberRepository.findById(member.getId()).orElseThrow().getName()).isEqualTo("새닉네임");
+    }
+
+    @Test
+    void 회원탈퇴시_soft_delete하고_리프레시_토큰을_폐기한다() throws Exception {
+        Member member = memberRepository.save(Member.create(
+                "withdraw@pubble.com",
+                passwordEncoder.encode("password1234!"),
+                "탈퇴회원"
+        ));
+        String loginResponse = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "withdraw@pubble.com", "password": "password1234!"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String accessToken = JsonPath.read(loginResponse, "$.data.accessToken");
+
+        mockMvc.perform(delete("/api/users/me").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isNoContent());
+
+        assertThat(memberRepository.findById(member.getId()).orElseThrow().getDeletedAt()).isNotNull();
+        assertThat(refreshTokenRepository.findById(member.getId())).isEmpty();
+        mockMvc.perform(get("/api/users/me").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "withdraw@pubble.com", "password": "password1234!"}
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        mockMvc.perform(delete("/api/users/me").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("USER_ALREADY_WITHDRAWN"));
     }
 }

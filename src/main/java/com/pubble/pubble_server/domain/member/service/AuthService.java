@@ -33,7 +33,7 @@ public class AuthService {
 
     @Transactional
     public LoginResponse login(LoginRequest request) {
-        Member member = memberRepository.findByEmail(request.email())
+        Member member = memberRepository.findByEmailAndDeletedAtIsNull(request.email())
                 .orElseThrow(InvalidCredentialsException::new);
         if (member.getPassword() == null || !passwordEncoder.matches(request.password(), member.getPassword())) {
             throw new InvalidCredentialsException();

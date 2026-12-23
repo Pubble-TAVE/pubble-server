@@ -22,6 +22,7 @@ public enum ErrorCode {
     PROJECT_NOT_FOUND(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다."),
 
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."),
+    USER_ALREADY_WITHDRAWN(HttpStatus.CONFLICT, "이미 탈퇴한 사용자입니다."),
 
     MEETING_ACCESS_DENIED(HttpStatus.FORBIDDEN, "해당 회의에 접근 권한이 없습니다."),
     MEETING_HOST_ONLY(HttpStatus.FORBIDDEN, "회의 방장만 요청할 수 있습니다."),
