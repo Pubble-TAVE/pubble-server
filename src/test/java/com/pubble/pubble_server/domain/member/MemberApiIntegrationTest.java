@@ -1,7 +1,10 @@
 package com.pubble.pubble_server.domain.member;
 
+import com.jayway.jsonpath.JsonPath;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
+import com.pubble.pubble_server.domain.member.repository.RefreshTokenRepository;
+import com.pubble.pubble_server.global.security.JwtTokenProvider;
 import com.pubble.pubble_server.support.TestcontainersConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +35,10 @@ class MemberApiIntegrationTest {
     private MemberRepository memberRepository;
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Autowired
+    private RefreshTokenRepository refreshTokenRepository;
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
 
     @Test
     void 회원가입시_비밀번호를_해싱해_저장하고_같은_이메일은_다시_가입할_수_없다() throws Exception {
@@ -57,6 +64,22 @@ class MemberApiIntegrationTest {
         Member saved = memberRepository.findByEmail("integration-member@pubble.com").orElseThrow();
         assertThat(saved.getPassword()).isNotEqualTo("password1234!");
         assertThat(passwordEncoder.matches("password1234!", saved.getPassword())).isTrue();
+
+        String loginResponse = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "integration-member@pubble.com", "password": "password1234!"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("AUTH_LOGIN_SUCCESS"))
+                .andExpect(jsonPath("$.data.member.memberId").value(saved.getId()))
+                .andReturn().getResponse().getContentAsString();
+        String accessToken = JsonPath.read(loginResponse, "$.data.accessToken");
+        String refreshToken = JsonPath.read(loginResponse, "$.data.refreshToken");
+        assertThat(jwtTokenProvider.validateToken(accessToken)).isTrue();
+        assertThat(jwtTokenProvider.isAccessToken(accessToken)).isTrue();
+        assertThat(jwtTokenProvider.isRefreshToken(refreshToken)).isTrue();
+        assertThat(refreshTokenRepository.findByMemberIdAndToken(saved.getId(), refreshToken)).isPresent();
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -1,7 +1,10 @@
 package com.pubble.pubble_server.domain.member.controller;
 
+import com.pubble.pubble_server.domain.member.dto.LoginRequest;
+import com.pubble.pubble_server.domain.member.dto.LoginResponse;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
+import com.pubble.pubble_server.domain.member.service.AuthService;
 import com.pubble.pubble_server.domain.member.service.MemberService;
 import com.pubble.pubble_server.global.response.ApiResponse;
 import com.pubble.pubble_server.global.response.SuccessCode;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final MemberService memberService;
+    private final AuthService authService;
 
     @Operation(summary = "회원가입", description = "이메일과 비밀번호로 서비스 계정을 생성한다.")
     @PostMapping("/api/auth/register")
@@ -29,5 +33,13 @@ public class AuthController {
         SuccessCode successCode = SuccessCode.MEMBER_REGISTER_SUCCESS;
         return ResponseEntity.status(successCode.getStatus())
                 .body(ApiResponse.success(successCode, memberService.register(request)));
+    }
+
+    @Operation(summary = "로그인", description = "이메일과 비밀번호를 확인하고 Access·Refresh Token을 발급한다.")
+    @PostMapping("/api/auth/login")
+    public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
+        SuccessCode successCode = SuccessCode.AUTH_LOGIN_SUCCESS;
+        return ResponseEntity.status(successCode.getStatus())
+                .body(ApiResponse.success(successCode, authService.login(request)));
     }
 }
