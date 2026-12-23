@@ -58,10 +58,11 @@ class MeetingApiIntegrationTest {
     @BeforeEach
     void setUp() {
         Project project = projectRepository.save(Project.create("프로젝트", NOW));
-        Member host = memberRepository.save(Member.create("host@pubble.com", "방장"));
-        Member teammate = memberRepository.save(Member.create("mate@pubble.com", "팀원"));
-        Member bystander = memberRepository.save(Member.create("by@pubble.com", "회의에 없는 팀원"));
-        Member outsider = memberRepository.save(Member.create("out@pubble.com", "외부인"));
+        String emailSuffix = "+" + project.getId() + "@pubble.com";
+        Member host = memberRepository.save(Member.create("host" + emailSuffix, "방장"));
+        Member teammate = memberRepository.save(Member.create("mate" + emailSuffix, "팀원"));
+        Member bystander = memberRepository.save(Member.create("by" + emailSuffix, "회의에 없는 팀원"));
+        Member outsider = memberRepository.save(Member.create("out" + emailSuffix, "외부인"));
         projectMemberRepository.save(ProjectMember.create(project, host, ProjectMemberRole.LEADER, NOW));
         projectMemberRepository.save(ProjectMember.create(project, teammate, ProjectMemberRole.MEMBER, NOW));
         projectMemberRepository.save(ProjectMember.create(project, bystander, ProjectMemberRole.MEMBER, NOW));

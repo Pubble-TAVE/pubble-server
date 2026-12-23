@@ -1,0 +1,41 @@
+package com.pubble.pubble_server.domain.member.service;
+
+import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
+import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
+import com.pubble.pubble_server.domain.member.entity.Member;
+import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
+import com.pubble.pubble_server.domain.member.exception.PasswordMismatchException;
+import com.pubble.pubble_server.domain.member.repository.MemberRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+// 회원 생성과 회원 정보 관리를 담당하는 서비스
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class MemberService {
+
+    private final MemberRepository memberRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    // 이메일 중복과 비밀번호 일치를 확인한 뒤 신규 회원을 생성한다
+    @Transactional
+    public RegisterMemberResponse register(RegisterMemberRequest request) {
+        if (!request.password().equals(request.passwordConfirm())) {
+            throw new PasswordMismatchException();
+        }
+        if (memberRepository.existsByEmail(request.email())) {
+            throw new EmailAlreadyExistsException();
+        }
+
+        Member member = Member.create(request.email(), passwordEncoder.encode(request.password()), request.nickname());
+        try {
+            return RegisterMemberResponse.from(memberRepository.saveAndFlush(member));
+        } catch (DataIntegrityViolationException e) {
+            throw new EmailAlreadyExistsException();
+        }
+    }
+}

@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum SuccessCode {
 
+    MEMBER_REGISTER_SUCCESS(HttpStatus.CREATED, "회원가입이 완료되었습니다."),
+
     PROJECT_CREATE_SUCCESS(HttpStatus.CREATED, "프로젝트가 생성되었습니다."),
     PROJECT_LIST_READ_SUCCESS(HttpStatus.OK, "프로젝트 목록 조회에 성공했습니다."),
     PROJECT_READ_SUCCESS(HttpStatus.OK, "프로젝트 조회에 성공했습니다."),
