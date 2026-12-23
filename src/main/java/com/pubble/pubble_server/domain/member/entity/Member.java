@@ -43,4 +43,8 @@ public class Member {
     public static Member create(String email, String name) {
         return create(email, null, name);
     }
+
+    public void updateNickname(String nickname) {
+        this.name = nickname;
+    }
 }

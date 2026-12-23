@@ -3,6 +3,7 @@ package com.pubble.pubble_server.domain.member.service;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
 import com.pubble.pubble_server.domain.member.dto.MemberResponse;
+import com.pubble.pubble_server.domain.member.dto.UpdateMemberRequest;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
 import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
@@ -44,6 +45,14 @@ public class MemberService {
     // 인증된 회원의 기본 정보를 조회한다
     public MemberResponse getMyInfo(Long memberId) {
         Member member = memberRepository.findById(memberId).orElseThrow(MemberNotFoundException::new);
+        return MemberResponse.from(member);
+    }
+
+    // 인증된 회원의 닉네임을 변경한다
+    @Transactional
+    public MemberResponse updateMyInfo(Long memberId, UpdateMemberRequest request) {
+        Member member = memberRepository.findById(memberId).orElseThrow(MemberNotFoundException::new);
+        member.updateNickname(request.nickname());
         return MemberResponse.from(member);
     }
 }

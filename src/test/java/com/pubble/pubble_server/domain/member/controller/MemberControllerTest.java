@@ -1,6 +1,7 @@
 package com.pubble.pubble_server.domain.member.controller;
 
 import com.pubble.pubble_server.domain.member.dto.MemberResponse;
+import com.pubble.pubble_server.domain.member.dto.UpdateMemberRequest;
 import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
 import com.pubble.pubble_server.domain.member.service.MemberService;
 import com.pubble.pubble_server.global.config.JacksonConfig;
@@ -15,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,5 +63,35 @@ class MemberControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"))
                 .andExpect(jsonPath("$.message").value("사용자를 찾을 수 없습니다."));
+    }
+
+    @Test
+    void 내_정보_수정_성공시_변경된_닉네임을_반환한다() throws Exception {
+        given(memberService.updateMyInfo(7L, new UpdateMemberRequest("새닉네임")))
+                .willReturn(new MemberResponse(7L, "member@pubble.com", "새닉네임"));
+
+        mockMvc.perform(patch("/api/users/me")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\": \"새닉네임\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("MEMBER_UPDATE_SUCCESS"))
+                .andExpect(jsonPath("$.data.nickname").value("새닉네임"));
+    }
+
+    @Test
+    void 닉네임이_한_글자거나_20자를_넘으면_400() throws Exception {
+        mockMvc.perform(patch("/api/users/me")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\": \"한\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("nickname"));
+
+        mockMvc.perform(patch("/api/users/me")
+                        .header(MEMBER_HEADER, "7")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\": \"%s\"}".formatted("가".repeat(21))))
+                .andExpect(status().isBadRequest());
     }
 }

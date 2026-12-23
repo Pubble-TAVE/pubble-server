@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -116,5 +117,22 @@ class MemberApiIntegrationTest {
         mockMvc.perform(get("/api/users/me").header(MEMBER_HEADER, Long.MAX_VALUE))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+    }
+
+    @Test
+    void JWT로_인증한_회원은_닉네임을_수정한다() throws Exception {
+        Member member = memberRepository.save(Member.create("update-info@pubble.com", "encoded-password", "기존닉네임"));
+        String accessToken = jwtTokenProvider.createAccessToken(member.getId());
+
+        mockMvc.perform(patch("/api/users/me")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\": \"새닉네임\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("MEMBER_UPDATE_SUCCESS"))
+                .andExpect(jsonPath("$.data.memberId").value(member.getId()))
+                .andExpect(jsonPath("$.data.nickname").value("새닉네임"));
+
+        assertThat(memberRepository.findById(member.getId()).orElseThrow().getName()).isEqualTo("새닉네임");
     }
 }

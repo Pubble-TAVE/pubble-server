@@ -3,6 +3,7 @@ package com.pubble.pubble_server.domain.member.service;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberRequest;
 import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
 import com.pubble.pubble_server.domain.member.dto.MemberResponse;
+import com.pubble.pubble_server.domain.member.dto.UpdateMemberRequest;
 import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
 import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
@@ -110,6 +111,26 @@ class MemberServiceTest {
         given(memberRepository.findById(7L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> memberService.getMyInfo(7L)).isInstanceOf(MemberNotFoundException.class);
+    }
+
+    @Test
+    void 내_닉네임을_수정한다() {
+        Member member = Member.create("member@pubble.com", "encoded-password", "기존닉네임");
+        ReflectionTestUtils.setField(member, "id", 7L);
+        given(memberRepository.findById(7L)).willReturn(Optional.of(member));
+
+        MemberResponse response = memberService.updateMyInfo(7L, new UpdateMemberRequest("새닉네임"));
+
+        assertThat(member.getName()).isEqualTo("새닉네임");
+        assertThat(response.nickname()).isEqualTo("새닉네임");
+    }
+
+    @Test
+    void 내_정보_수정시_회원이_없으면_예외() {
+        given(memberRepository.findById(7L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> memberService.updateMyInfo(7L, new UpdateMemberRequest("새닉네임")))
+                .isInstanceOf(MemberNotFoundException.class);
     }
 
     private RegisterMemberRequest request(String email, String password, String passwordConfirm, String nickname) {

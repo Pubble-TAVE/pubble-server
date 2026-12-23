@@ -11,6 +11,7 @@ public enum SuccessCode {
 
     MEMBER_REGISTER_SUCCESS(HttpStatus.CREATED, "회원가입이 완료되었습니다."),
     MEMBER_READ_SUCCESS(HttpStatus.OK, "내 정보 조회에 성공했습니다."),
+    MEMBER_UPDATE_SUCCESS(HttpStatus.OK, "회원정보가 수정되었습니다."),
     AUTH_LOGIN_SUCCESS(HttpStatus.OK, "로그인에 성공했습니다."),
 
     PROJECT_CREATE_SUCCESS(HttpStatus.CREATED, "프로젝트가 생성되었습니다."),
