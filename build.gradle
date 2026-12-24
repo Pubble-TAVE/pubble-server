@@ -25,6 +25,10 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-websocket'
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17'
+	implementation 'io.jsonwebtoken:jjwt-api:0.12.3'
+	implementation 'io.jsonwebtoken:jjwt-impl:0.12.3'
+	implementation 'io.jsonwebtoken:jjwt-jackson:0.12.3'
+	implementation 'org.springframework.boot:spring-boot-configuration-processor'
 	compileOnly 'org.projectlombok:lombok'
 	runtimeOnly 'com.mysql:mysql-connector-j'
 	annotationProcessor 'org.projectlombok:lombok'
@@ -44,4 +48,5 @@ tasks.named('test') {
 	useJUnitPlatform()
 	// 테스트는 main()을 거치지 않으므로 테스트 JVM 시간대도 KST로 고정
 	systemProperty 'user.timezone', 'Asia/Seoul'
+	environment 'JWT_SECRET_KEY', 'pubble-jwt-test-secret-key-must-be-at-least-32-bytes'
 }

@@ -20,3 +20,10 @@ springdoc:
     path: /swagger-ui.html
     tags-sorter: alpha
     operations-sorter: method
+
+jwt:
+  token:
+    secret-key: ${JWT_SECRET_KEY}
+    expiration:
+      access: 86400000
+      refresh: 1209600000

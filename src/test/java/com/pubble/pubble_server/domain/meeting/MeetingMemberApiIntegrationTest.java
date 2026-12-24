@@ -71,9 +71,10 @@ class MeetingMemberApiIntegrationTest {
     @BeforeEach
     void setUp() throws Exception {
         Project project = projectRepository.save(Project.create("프로젝트", NOW));
-        Member host = memberRepository.save(Member.create("host@pubble.com", "방장"));
-        Member teammate = memberRepository.save(Member.create("mate@pubble.com", "팀원"));
-        Member newbie = memberRepository.save(Member.create("new@pubble.com", "신규"));
+        String emailSuffix = "+" + project.getId() + "@pubble.com";
+        Member host = memberRepository.save(Member.create("host" + emailSuffix, "방장"));
+        Member teammate = memberRepository.save(Member.create("mate" + emailSuffix, "팀원"));
+        Member newbie = memberRepository.save(Member.create("new" + emailSuffix, "신규"));
         projectMemberRepository.save(ProjectMember.create(project, host, ProjectMemberRole.LEADER, NOW));
         projectMemberRepository.save(ProjectMember.create(project, teammate, ProjectMemberRole.MEMBER, NOW));
         projectMemberRepository.save(ProjectMember.create(project, newbie, ProjectMemberRole.MEMBER, NOW));
