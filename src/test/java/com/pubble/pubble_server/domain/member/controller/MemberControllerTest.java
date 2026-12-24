@@ -2,7 +2,7 @@ package com.pubble.pubble_server.domain.member.controller;
 
 import com.pubble.pubble_server.domain.member.dto.MemberResponse;
 import com.pubble.pubble_server.domain.member.dto.UpdateMemberRequest;
-import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
+import com.pubble.pubble_server.domain.member.exception.CurrentMemberNotFoundException;
 import com.pubble.pubble_server.domain.member.service.MemberService;
 import com.pubble.pubble_server.global.config.JacksonConfig;
 import com.pubble.pubble_server.global.config.SecurityConfig;
@@ -58,7 +58,7 @@ class MemberControllerTest {
 
     @Test
     void 회원이_없으면_404_USER_NOT_FOUND() throws Exception {
-        given(memberService.getMyInfo(7L)).willThrow(new MemberNotFoundException());
+        given(memberService.getMyInfo(7L)).willThrow(new CurrentMemberNotFoundException());
 
         mockMvc.perform(get("/api/users/me").header(MEMBER_HEADER, "7"))
                 .andExpect(status().isNotFound())

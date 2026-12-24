@@ -5,9 +5,9 @@ import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
 import com.pubble.pubble_server.domain.member.dto.MemberResponse;
 import com.pubble.pubble_server.domain.member.dto.UpdateMemberRequest;
 import com.pubble.pubble_server.domain.member.entity.Member;
+import com.pubble.pubble_server.domain.member.exception.CurrentMemberNotFoundException;
 import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
 import com.pubble.pubble_server.domain.member.exception.MemberAlreadyWithdrawnException;
-import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
 import com.pubble.pubble_server.domain.member.exception.PasswordMismatchException;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
 import com.pubble.pubble_server.domain.member.repository.RefreshTokenRepository;
@@ -49,14 +49,16 @@ public class MemberService {
 
     // 인증된 회원의 기본 정보를 조회한다
     public MemberResponse getMyInfo(Long memberId) {
-        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId).orElseThrow(MemberNotFoundException::new);
+        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
+                .orElseThrow(CurrentMemberNotFoundException::new);
         return MemberResponse.from(member);
     }
 
     // 인증된 회원의 닉네임을 변경한다
     @Transactional
     public MemberResponse updateMyInfo(Long memberId, UpdateMemberRequest request) {
-        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId).orElseThrow(MemberNotFoundException::new);
+        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
+                .orElseThrow(CurrentMemberNotFoundException::new);
         member.updateNickname(request.nickname());
         return MemberResponse.from(member);
     }
@@ -64,7 +66,7 @@ public class MemberService {
     // 회원을 soft delete하고 저장된 로그인 세션을 폐기한다
     @Transactional
     public void withdraw(Long memberId) {
-        Member member = memberRepository.findById(memberId).orElseThrow(MemberNotFoundException::new);
+        Member member = memberRepository.findById(memberId).orElseThrow(CurrentMemberNotFoundException::new);
         if (member.getDeletedAt() != null) {
             throw new MemberAlreadyWithdrawnException();
         }

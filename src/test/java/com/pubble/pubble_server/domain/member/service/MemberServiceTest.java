@@ -5,9 +5,9 @@ import com.pubble.pubble_server.domain.member.dto.RegisterMemberResponse;
 import com.pubble.pubble_server.domain.member.dto.MemberResponse;
 import com.pubble.pubble_server.domain.member.dto.UpdateMemberRequest;
 import com.pubble.pubble_server.domain.member.entity.Member;
+import com.pubble.pubble_server.domain.member.exception.CurrentMemberNotFoundException;
 import com.pubble.pubble_server.domain.member.exception.EmailAlreadyExistsException;
 import com.pubble.pubble_server.domain.member.exception.MemberAlreadyWithdrawnException;
-import com.pubble.pubble_server.domain.member.exception.MemberNotFoundException;
 import com.pubble.pubble_server.domain.member.exception.PasswordMismatchException;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
 import com.pubble.pubble_server.domain.member.repository.RefreshTokenRepository;
@@ -114,7 +114,7 @@ class MemberServiceTest {
     void 내_정보_조회시_회원이_없으면_예외() {
         given(memberRepository.findByIdAndDeletedAtIsNull(7L)).willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> memberService.getMyInfo(7L)).isInstanceOf(MemberNotFoundException.class);
+        assertThatThrownBy(() -> memberService.getMyInfo(7L)).isInstanceOf(CurrentMemberNotFoundException.class);
     }
 
     @Test
@@ -134,7 +134,7 @@ class MemberServiceTest {
         given(memberRepository.findByIdAndDeletedAtIsNull(7L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> memberService.updateMyInfo(7L, new UpdateMemberRequest("새닉네임")))
-                .isInstanceOf(MemberNotFoundException.class);
+                .isInstanceOf(CurrentMemberNotFoundException.class);
     }
 
     @Test
