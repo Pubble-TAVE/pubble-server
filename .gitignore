@@ -55,3 +55,15 @@ docs/
 *.pem
 *.key
 *.log
+
+### md ###
+
+
+### Deployment secrets ###
+.env
+.env.*
+!.env.example
+
+pubble.env
+*.pem
+*.key
