@@ -6,6 +6,7 @@ import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.DeleteMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.EndMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
@@ -47,8 +49,10 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class MeetingServiceTest {
@@ -388,12 +392,12 @@ class MeetingServiceTest {
         void 수정할_필드가_없으면_회의_조회_전에_NO_FIELDS_TO_UPDATE() {
             assertErrorCode(() -> meetingService.updateMeeting(HOST_ID, MEETING_ID, new UpdateMeetingRequest(null)),
                     ErrorCode.NO_FIELDS_TO_UPDATE);
-            verify(meetingRepository, never()).findByIdAndDeletedAtIsNull(any());
+            verify(meetingRepository, never()).findActiveByIdForUpdate(any());
         }
 
         @Test
         void 회의가_없거나_삭제됐으면_MEETING_NOT_FOUND() {
-            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.empty());
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.empty());
 
             assertErrorCode(() -> meetingService.updateMeeting(HOST_ID, MEETING_ID, request), ErrorCode.MEETING_NOT_FOUND);
         }
@@ -401,7 +405,7 @@ class MeetingServiceTest {
         @Test
         void 회의_멤버가_아니면_MEETING_ACCESS_DENIED() {
             Meeting meeting = meeting(MEETING_ID);
-            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
             givenMeetingMember(MEETING_ID, OTHER_ID, null);
 
             assertErrorCode(() -> meetingService.updateMeeting(OTHER_ID, MEETING_ID, request), ErrorCode.MEETING_ACCESS_DENIED);
@@ -411,7 +415,7 @@ class MeetingServiceTest {
         @Test
         void 일반_회의_멤버면_MEETING_HOST_ONLY() {
             Meeting meeting = meeting(MEETING_ID);
-            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
             givenMeetingMember(MEETING_ID, OTHER_ID, MeetingMember.member(meeting, other, NOW));
 
             assertThatThrownBy(() -> meetingService.updateMeeting(OTHER_ID, MEETING_ID, request))
@@ -426,7 +430,7 @@ class MeetingServiceTest {
         void 종료된_회의면_방장이어도_MEETING_ALREADY_COMPLETED() {
             Meeting meeting = meeting(MEETING_ID);
             ReflectionTestUtils.setField(meeting, "status", MeetingStatus.COMPLETED);
-            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
             givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
 
             assertErrorCode(() -> meetingService.updateMeeting(HOST_ID, MEETING_ID, request), ErrorCode.MEETING_ALREADY_COMPLETED);
@@ -436,7 +440,7 @@ class MeetingServiceTest {
         @Test
         void 방장은_진행_중인_회의의_이름을_바꾸고_수정_시각을_기록한다() {
             Meeting meeting = meeting(MEETING_ID);
-            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
             givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
 
             UpdateMeetingResponse response = meetingService.updateMeeting(HOST_ID, MEETING_ID, request);
@@ -449,11 +453,113 @@ class MeetingServiceTest {
     }
 
     @Nested
+    class 회의_종료 {
+
+        private void givenActiveAgenda(boolean exists) {
+            given(agendaRepository.existsByMeeting_IdAndStatus(MEETING_ID, AgendaStatus.IN_PROGRESS)).willReturn(exists);
+        }
+
+        @Test
+        void 회의가_없거나_삭제됐으면_MEETING_NOT_FOUND() {
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.empty());
+
+            assertErrorCode(() -> meetingService.endMeeting(HOST_ID, MEETING_ID), ErrorCode.MEETING_NOT_FOUND);
+            verifyNoInteractions(meetingMemberRepository, agendaRepository);
+        }
+
+        @Test
+        void 회의_멤버가_아니면_MEETING_ACCESS_DENIED이고_안건을_조회하지_않는다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, OTHER_ID, null);
+
+            assertErrorCode(() -> meetingService.endMeeting(OTHER_ID, MEETING_ID), ErrorCode.MEETING_ACCESS_DENIED);
+            assertNotEnded(meeting);
+            verifyNoInteractions(agendaRepository);
+        }
+
+        @Test
+        void 일반_회의_멤버면_종료용_MEETING_HOST_ONLY이고_안건을_조회하지_않는다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, OTHER_ID, MeetingMember.member(meeting, other, NOW));
+
+            assertThatThrownBy(() -> meetingService.endMeeting(OTHER_ID, MEETING_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("회의 방장만 종료할 수 있습니다.")
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEETING_HOST_ONLY);
+            assertNotEnded(meeting);
+            verifyNoInteractions(agendaRepository);
+        }
+
+        @Test
+        void 이미_종료된_회의면_MEETING_ALREADY_COMPLETED이고_종료_시각이_유지된다() {
+            Meeting meeting = meeting(MEETING_ID);
+            meeting.end(false, NOW);
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
+
+            assertErrorCode(() -> meetingService.endMeeting(HOST_ID, MEETING_ID), ErrorCode.MEETING_ALREADY_COMPLETED);
+            assertThat(meeting.getEndedAt()).isEqualTo(NOW);
+        }
+
+        @Test
+        void 진행_중인_안건이_있으면_MEETING_HAS_ACTIVE_AGENDA이고_종료되지_않는다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
+            givenActiveAgenda(true);
+
+            assertErrorCode(() -> meetingService.endMeeting(HOST_ID, MEETING_ID), ErrorCode.MEETING_HAS_ACTIVE_AGENDA);
+            assertNotEnded(meeting);
+        }
+
+        @Test
+        void 방장이고_진행_중인_안건이_없으면_종료하고_결과를_반환한다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
+            givenActiveAgenda(false);
+
+            EndMeetingResponse response = meetingService.endMeeting(HOST_ID, MEETING_ID);
+
+            assertThat(meeting.getStatus()).isEqualTo(MeetingStatus.COMPLETED);
+            assertThat(meeting.getEndedAt()).isNotNull();
+            assertThat(response.meetingId()).isEqualTo(MEETING_ID);
+            assertThat(response.status()).isEqualTo(MeetingStatus.COMPLETED);
+            assertThat(response.endedAt()).isEqualTo(meeting.getEndedAt());
+        }
+
+        // 잠금 조회보다 먼저 다른 조회를 하면 MySQL이 예전 안건 상태를 읽을 수 있다
+        @Test
+        void 회의_잠금_조회를_가장_먼저_한다() {
+            Meeting meeting = meeting(MEETING_ID);
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
+            givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
+            givenActiveAgenda(false);
+
+            meetingService.endMeeting(HOST_ID, MEETING_ID);
+
+            InOrder order = inOrder(meetingRepository, meetingMemberRepository, agendaRepository);
+            order.verify(meetingRepository).findActiveByIdForUpdate(MEETING_ID);
+            order.verify(meetingMemberRepository).findById(new MeetingMemberId(MEETING_ID, HOST_ID));
+            order.verify(agendaRepository).existsByMeeting_IdAndStatus(MEETING_ID, AgendaStatus.IN_PROGRESS);
+            verify(meetingRepository, never()).findByIdAndDeletedAtIsNull(any());
+        }
+
+        private void assertNotEnded(Meeting meeting) {
+            assertThat(meeting.getStatus()).isEqualTo(MeetingStatus.IN_PROGRESS);
+            assertThat(meeting.getEndedAt()).isNull();
+        }
+    }
+
+    @Nested
     class 회의_삭제 {
 
         @Test
         void 회의가_없거나_이미_삭제됐으면_MEETING_NOT_FOUND() {
-            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.empty());
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.empty());
 
             assertErrorCode(() -> meetingService.deleteMeeting(HOST_ID, MEETING_ID), ErrorCode.MEETING_NOT_FOUND);
         }
@@ -461,7 +567,7 @@ class MeetingServiceTest {
         @Test
         void 회의_멤버가_아니면_MEETING_ACCESS_DENIED이고_삭제되지_않는다() {
             Meeting meeting = meeting(MEETING_ID);
-            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
             givenMeetingMember(MEETING_ID, OTHER_ID, null);
 
             assertErrorCode(() -> meetingService.deleteMeeting(OTHER_ID, MEETING_ID), ErrorCode.MEETING_ACCESS_DENIED);
@@ -471,7 +577,7 @@ class MeetingServiceTest {
         @Test
         void 일반_회의_멤버면_MEETING_HOST_ONLY이고_삭제되지_않는다() {
             Meeting meeting = meeting(MEETING_ID);
-            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
             givenMeetingMember(MEETING_ID, OTHER_ID, MeetingMember.member(meeting, other, NOW));
 
             assertThatThrownBy(() -> meetingService.deleteMeeting(OTHER_ID, MEETING_ID))
@@ -485,7 +591,7 @@ class MeetingServiceTest {
         @Test
         void 방장이면_삭제_시각을_기록한다() {
             Meeting meeting = meeting(MEETING_ID);
-            given(meetingRepository.findByIdAndDeletedAtIsNull(MEETING_ID)).willReturn(Optional.of(meeting));
+            given(meetingRepository.findActiveByIdForUpdate(MEETING_ID)).willReturn(Optional.of(meeting));
             givenMeetingMember(MEETING_ID, HOST_ID, MeetingMember.host(meeting, host, NOW));
 
             DeleteMeetingResponse response = meetingService.deleteMeeting(HOST_ID, MEETING_ID);

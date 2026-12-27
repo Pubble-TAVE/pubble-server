@@ -14,4 +14,6 @@ public interface AgendaRepository extends JpaRepository<Agenda, Long> {
     List<Agenda> findByMeeting_IdInAndStatus(Collection<Long> meetingIds, AgendaStatus status);
 
     Optional<Agenda> findFirstByMeeting_IdAndStatusOrderByIdAsc(Long meetingId, AgendaStatus status);
+
+    boolean existsByMeeting_IdAndStatus(Long meetingId, AgendaStatus status);
 }
