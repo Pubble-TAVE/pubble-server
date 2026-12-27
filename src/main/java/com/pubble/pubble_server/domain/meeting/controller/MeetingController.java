@@ -3,6 +3,7 @@ package com.pubble.pubble_server.domain.meeting.controller;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.DeleteMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.EndMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
@@ -69,6 +70,14 @@ public class MeetingController {
             @PathVariable Long meetingId,
             @Valid @RequestBody UpdateMeetingRequest request) {
         return respond(SuccessCode.MEETING_UPDATE_SUCCESS, meetingService.updateMeeting(memberId, meetingId, request));
+    }
+
+    @Operation(summary = "회의 종료", description = "방장이 회의를 종료한다. 진행 중인 안건이 있으면 종료 불가")
+    @PostMapping("/api/meetings/{meetingId}/end")
+    public ResponseEntity<ApiResponse<EndMeetingResponse>> endMeeting(
+            @CurrentMemberId Long memberId,
+            @PathVariable Long meetingId) {
+        return respond(SuccessCode.MEETING_END_SUCCESS, meetingService.endMeeting(memberId, meetingId));
     }
 
     @Operation(summary = "회의 삭제", description = "방장이 회의를 삭제한다 (soft delete)")

@@ -3,17 +3,25 @@ package com.pubble.pubble_server.domain.meeting.controller;
 import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.EndMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.UpdateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingStatus;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingAccessDeniedException;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingAlreadyCompletedException;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingHasActiveAgendaException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingHostOnlyException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingNotFoundException;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.service.MeetingService;
 import com.pubble.pubble_server.global.config.JacksonConfig;
 import com.pubble.pubble_server.global.config.SecurityConfig;
+import com.pubble.pubble_server.global.exception.BusinessException;
 import com.pubble.pubble_server.global.exception.NoFieldsToUpdateException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -23,7 +31,9 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.Stream;
 
+import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.startsWith;
@@ -255,5 +265,64 @@ class MeetingControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MEETING_HOST_ONLY"))
                 .andExpect(jsonPath("$.message").value("회의 방장만 삭제할 수 있습니다."));
+    }
+
+    @Test
+    void 회의_종료_성공시_본문_없이_요청해도_200과_KST_종료_시각을_반환한다() throws Exception {
+        given(meetingService.endMeeting(7L, 2L))
+                .willReturn(new EndMeetingResponse(2L, MeetingStatus.COMPLETED, LocalDateTime.of(2026, 12, 23, 15, 0, 0)));
+
+        mockMvc.perform(post("/api/meetings/2/end").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(200))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.code").value("MEETING_END_SUCCESS"))
+                .andExpect(jsonPath("$.message").value("회의가 종료되었습니다."))
+                .andExpect(jsonPath("$.data", aMapWithSize(3)))
+                .andExpect(jsonPath("$.data.meetingId").value(2))
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.endedAt").value("2026-12-23T15:00:00+09:00"));
+    }
+
+    @ParameterizedTest(name = "{2}: {3}")
+    @MethodSource("endMeetingFailures")
+    void 회의_종료_실패시_명세의_상태와_코드와_메시지를_반환한다(BusinessException exception, int status, String code, String message) throws Exception {
+        given(meetingService.endMeeting(7L, 2L)).willThrow(exception);
+
+        mockMvc.perform(post("/api/meetings/2/end").header(MEMBER_HEADER, "7"))
+                .andExpect(status().is(status))
+                .andExpect(jsonPath("$.status").value(status))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.message").value(message))
+                .andExpect(jsonPath("$.data").doesNotExist());
+    }
+
+    private static Stream<Arguments> endMeetingFailures() {
+        return Stream.of(
+                Arguments.of(new MeetingAccessDeniedException(), 403, "MEETING_ACCESS_DENIED", "해당 회의에 접근 권한이 없습니다."),
+                Arguments.of(MeetingHostOnlyException.forEnd(), 403, "MEETING_HOST_ONLY", "회의 방장만 종료할 수 있습니다."),
+                Arguments.of(new MeetingNotFoundException(), 404, "MEETING_NOT_FOUND", "회의를 찾을 수 없습니다."),
+                Arguments.of(MeetingAlreadyCompletedException.forEnd(), 409, "MEETING_ALREADY_COMPLETED", "이미 종료된 회의입니다."),
+                Arguments.of(new MeetingHasActiveAgendaException(), 409, "MEETING_HAS_ACTIVE_AGENDA", "진행 중인 안건을 먼저 종료해 주세요.")
+        );
+    }
+
+    @Test
+    void 회의_종료_요청자_정보가_없으면_401_UNAUTHORIZED() throws Exception {
+        mockMvc.perform(post("/api/meetings/2/end"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.message").value("인증 정보가 유효하지 않습니다."));
+        verifyNoInteractions(meetingService);
+    }
+
+    @Test
+    void 회의_종료_경로_ID가_숫자가_아니면_400_INVALID_REQUEST() throws Exception {
+        mockMvc.perform(post("/api/meetings/abc/end").header(MEMBER_HEADER, "7"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("요청 값이 올바르지 않습니다."));
+        verifyNoInteractions(meetingService);
     }
 }
