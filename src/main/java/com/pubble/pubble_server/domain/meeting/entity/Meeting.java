@@ -1,6 +1,7 @@
 package com.pubble.pubble_server.domain.meeting.entity;
 
 import com.pubble.pubble_server.domain.meeting.exception.MeetingAlreadyCompletedException;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingHasActiveAgendaException;
 import com.pubble.pubble_server.domain.project.entity.Project;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -66,10 +67,23 @@ public class Meeting {
     // 회의 이름 변경. 종료된 회의는 수정할 수 없다
     public void changeTitle(String title, LocalDateTime now) {
         if (isCompleted()) {
-            throw new MeetingAlreadyCompletedException();
+            throw MeetingAlreadyCompletedException.forUpdate();
         }
         this.title = title;
         this.updatedAt = now;
+    }
+
+    // 회의 종료: 이미 종료됐는지 → 진행 중인 안건이 있는지 순서로 확인한 뒤 상태와 종료 시각을 기록한다
+    // 제목 수정이 아니므로 수정 시각(u_date)은 바꾸지 않는다
+    public void end(boolean hasActiveAgenda, LocalDateTime now) {
+        if (isCompleted()) {
+            throw MeetingAlreadyCompletedException.forEnd();
+        }
+        if (hasActiveAgenda) {
+            throw new MeetingHasActiveAgendaException();
+        }
+        this.status = MeetingStatus.COMPLETED;
+        this.endedAt = now;
     }
 
     // soft delete: 행은 남기고 삭제 시각만 기록
