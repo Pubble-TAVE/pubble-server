@@ -2,53 +2,165 @@ name: Deploy to EC2
 
 on:
   push:
-    branches: [ develop ]
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  # develop PR에서는 Compose 설정과 EC2용 ARM64 이미지 빌드를 검증한다.
+  validate:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Validate Docker Compose
+        env:
+          DB_PASSWORD: validation-only
+          MYSQL_ROOT_PASSWORD: validation-only
+          JWT_SECRET_KEY: validation-only
+        run: docker compose --env-file infra/.env.example -f infra/compose.yml config --quiet
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ARM64 image
+        uses: docker/build-push-action@v6
         with:
-          distribution: temurin
-          java-version: '17'
+          context: .
+          file: .github/Dockerfile
+          platforms: linux/arm64
+          push: false
+          cache-from: type=gha
 
-      - name: Build jar
-        run: |
-          chmod +x gradlew
-          ./gradlew bootJar -x test
+  # 기존 JAR 빌드를 GHCR 이미지 빌드로 바꾸고 커밋 SHA로 배포 버전을 지정한다.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
 
+      - name: Set image reference
+        id: image
+        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and publish ARM64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: .github/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.image.outputs.ref }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER }}
+      APP_IMAGE: ${{ needs.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # 기존 SSH 접속 설정을 사용하고 등록된 EC2 호스트 키를 검증한다.
       - name: Prepare SSH key
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
         run: |
+          : "${EC2_HOST:?Set EC2_HOST}" "${EC2_USER:?Set EC2_USER}"
+          : "${EC2_SSH_KEY:?Set EC2_SSH_KEY}" "${EC2_KNOWN_HOSTS:?Set EC2_KNOWN_HOSTS}"
+          umask 077
           mkdir -p ~/.ssh
-          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/key.pem
-          chmod 600 ~/.ssh/key.pem
-          ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/key.pem
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh-keygen -F "$EC2_HOST" > /dev/null
 
-      - name: Create env file
+      # JAR와 pubble.env 자리에 Compose·Caddy 설정을 전송하고 환경변수는 EC2에서 관리한다.
+      - name: Upload deployment files
         run: |
-          cat > pubble.env <<'EOF'
-          DB_URL='${{ secrets.DB_URL }}'
-          DB_USERNAME='${{ secrets.DB_USERNAME }}'
-          DB_PASSWORD='${{ secrets.DB_PASSWORD }}'
-          EOF
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/key.pem "$EC2_USER@$EC2_HOST" \
+            'mkdir -p ~/pubble/infra/ec2'
+          scp -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/key.pem \
+            infra/compose.yml infra/Caddyfile "$EC2_USER@$EC2_HOST:~/pubble/infra/ec2/"
 
-      - name: Upload files to EC2
+      # nohup 재시작을 Compose 갱신 및 헬스체크로 바꾼다.
+      - name: Deploy application
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
         run: |
-          cp build/libs/*.jar pubble-server.jar
-          scp -i ~/.ssh/key.pem pubble-server.jar pubble.env \
-            ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}:/home/${{ secrets.EC2_USER }}/
+          set -o pipefail
+          {
+            printf '%s\n' "$GHCR_TOKEN"
+            cat <<'REMOTE'
+          set -euo pipefail
+          cd ~/pubble/infra/ec2
+          if [[ ! -s .env ]]; then
+            echo 'EC2 배포 디렉터리에 .env를 먼저 설정해야 합니다.' >&2
+            exit 1
+          fi
 
-      - name: Restart app
+          docker_config="$(mktemp -d)"
+          trap 'sudo rm -rf -- "$docker_config"' EXIT
+          printf '%s' "$GHCR_TOKEN" | sudo docker --config "$docker_config" login ghcr.io --username "$GHCR_USER" --password-stdin
+          unset GHCR_TOKEN
+
+          compose() {
+            sudo APP_IMAGE="$APP_IMAGE" docker --config "$docker_config" compose "$@"
+          }
+
+          compose config --quiet
+          compose pull app
+          compose up -d --no-build --wait --wait-timeout 240
+          compose exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+          compose ps
+          REMOTE
+          } | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/key.pem "$EC2_USER@$EC2_HOST" \
+            "APP_IMAGE='$APP_IMAGE' GHCR_USER='$GHCR_USER' bash -c 'IFS= read -r GHCR_TOKEN && export GHCR_TOKEN && exec bash -s'"
+
+      # 공개 HTTPS 헬스체크가 통과한 이미지로 수동 재시작할 수 있게 기록한다.
+      - name: Verify HTTPS and record the deployed image
         run: |
-          ssh -i ~/.ssh/key.pem ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }} << 'EOF'
-            if [ -f pubble.pid ]; then
-              kill $(cat pubble.pid) 2>/dev/null || true
-              sleep 5
-            fi
-            set -a; . ./pubble.env; set +a
-            nohup java -Xmx512m -jar pubble-server.jar > app.log 2>&1 < /dev/null &
-            echo $! > pubble.pid
-          EOF
+          set -o pipefail
+          curl -fsS --retry 10 --retry-delay 5 --retry-all-errors --connect-timeout 5 --max-time 15 \
+            https://api.pubble.my/actuator/health | jq -e '.status == "UP"' > /dev/null
+
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/key.pem "$EC2_USER@$EC2_HOST" \
+            "APP_IMAGE='$APP_IMAGE' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd ~/pubble/infra/ec2
+          updated_env="$(mktemp .env.XXXXXX)"
+          trap 'rm -f -- "$updated_env"' EXIT
+          awk '!/^APP_IMAGE=/' .env > "$updated_env"
+          printf '\nAPP_IMAGE=%s\n' "$APP_IMAGE" >> "$updated_env"
+          mv -- "$updated_env" .env
+          REMOTE

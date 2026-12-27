@@ -42,6 +42,7 @@ out/
 !.github/workflows/*.yml
 !src/main/resources/application.yml
 !docker-compose.yml
+!infra/compose.yml
 *.yaml
 
 AGENTS.md
