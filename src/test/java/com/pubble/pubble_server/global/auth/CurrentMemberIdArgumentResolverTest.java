@@ -1,5 +1,6 @@
 package com.pubble.pubble_server.global.auth;
 
+import com.pubble.pubble_server.global.exception.UnauthorizedException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
@@ -12,6 +13,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CurrentMemberIdArgumentResolverTest {
 
@@ -23,12 +25,11 @@ class CurrentMemberIdArgumentResolverTest {
     }
 
     @Test
-    void JWT_인증_회원_ID를_헤더보다_우선한다() throws Exception {
+    void JWT로_인증된_회원_ID를_반환한다() throws Exception {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(7L, null, List.of())
         );
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(CurrentMemberIdArgumentResolver.MEMBER_ID_HEADER, "9");
 
         Long memberId = resolver.resolveArgument(parameter(), null, new ServletWebRequest(request), null);
 
@@ -36,13 +37,11 @@ class CurrentMemberIdArgumentResolverTest {
     }
 
     @Test
-    void JWT_인증이_없으면_기존_헤더를_사용한다() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(CurrentMemberIdArgumentResolver.MEMBER_ID_HEADER, "9");
+    void JWT_인증이_없으면_UnauthorizedException() {
+        ServletWebRequest request = new ServletWebRequest(new MockHttpServletRequest());
 
-        Long memberId = resolver.resolveArgument(parameter(), null, new ServletWebRequest(request), null);
-
-        assertThat(memberId).isEqualTo(9L);
+        assertThatThrownBy(() -> resolver.resolveArgument(parameter(), null, request, null))
+                .isInstanceOf(UnauthorizedException.class);
     }
 
     private MethodParameter parameter() throws NoSuchMethodException {

@@ -41,7 +41,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(TestcontainersConfiguration.class)
 class MeetingApiIntegrationTest {
 
-    private static final String MEMBER_HEADER = "X-Member-Id";
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 18, 14, 0, 0);
 
     @Autowired
@@ -85,7 +84,7 @@ class MeetingApiIntegrationTest {
     void 회의_생성부터_삭제까지_전체_흐름() throws Exception {
         // 생성: 회의·방장·지정한 회의 멤버·첫 안건이 함께 저장된다 (bystander는 팀원이지만 회의 멤버로 지정하지 않음)
         String created = mockMvc.perform(post("/api/projects/{projectId}/meetings", projectId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "12월 2주차 정기 회의", "memberIds": [%d], "agenda": {"title": "MVP 기능 범위 확정"}}
@@ -110,7 +109,7 @@ class MeetingApiIntegrationTest {
                 .isEqualTo(1);
 
         // 목록: 진행 중 안건과 방장이 포함된다
-        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(MEMBER_HEADER, teammateId))
+        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(HttpHeaders.AUTHORIZATION, bearer(teammateId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.meetings[0].meetingId").value(meetingId))
                 .andExpect(jsonPath("$.data.meetings[0].hostMemberId").value(hostId))
@@ -118,32 +117,32 @@ class MeetingApiIntegrationTest {
                 .andExpect(jsonPath("$.data.hasNext").value(false));
 
         // 회의 멤버가 아닌 팀원의 목록에는 이 회의가 없다 (빈 목록 200)
-        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(MEMBER_HEADER, bystanderId))
+        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(HttpHeaders.AUTHORIZATION, bearer(bystanderId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.meetings").isEmpty())
                 .andExpect(jsonPath("$.data.hasNext").value(false));
 
         // 프로젝트 밖 사람은 목록·조회 불가
-        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(MEMBER_HEADER, outsiderId))
+        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(HttpHeaders.AUTHORIZATION, bearer(outsiderId)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("PROJECT_ACCESS_DENIED"));
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, outsiderId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(outsiderId)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MEETING_ACCESS_DENIED"));
 
         // 같은 프로젝트 팀원이어도 회의 멤버가 아니면 조회·수정 불가
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, bystanderId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(bystanderId)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MEETING_ACCESS_DENIED"));
         mockMvc.perform(patch("/api/meetings/{meetingId}", meetingId)
-                        .header(MEMBER_HEADER, bystanderId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(bystanderId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"바꾼 이름\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MEETING_ACCESS_DENIED"));
 
         // 조회: 저장된 시각이 생성 응답과 같다 (초 단위 저장)
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, teammateId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(teammateId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.myRole").value("MEMBER"))
                 .andExpect(jsonPath("$.data.startedAt").value(startedAt))
@@ -151,13 +150,13 @@ class MeetingApiIntegrationTest {
 
         // 수정: 일반 회의 멤버면 403 MEETING_HOST_ONLY, 방장이면 성공
         mockMvc.perform(patch("/api/meetings/{meetingId}", meetingId)
-                        .header(MEMBER_HEADER, teammateId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(teammateId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"바꾼 이름\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MEETING_HOST_ONLY"));
         mockMvc.perform(patch("/api/meetings/{meetingId}", meetingId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"바꾼 이름\"}"))
                 .andExpect(status().isOk())
@@ -168,31 +167,31 @@ class MeetingApiIntegrationTest {
         changeAgendaStatus(meetingId, "COMPLETED");
         endMeeting(meetingId, hostId).andExpect(status().isOk());
         mockMvc.perform(patch("/api/meetings/{meetingId}", meetingId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"또 바꾼 이름\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MEETING_ALREADY_COMPLETED"));
 
         // 삭제: 행은 남고 이후 조회·재삭제는 404, 목록에서도 빠진다
-        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("MEETING_DELETE_SUCCESS"))
                 .andExpect(jsonPath("$.data.deletedAt").isNotEmpty());
         assertThat(jdbcTemplate.queryForObject("select count(*) from tb_meeting where id = ?", Integer.class, meetingId))
                 .isEqualTo(1);
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isNotFound());
-        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(jsonPath("$.data.meetings").isEmpty());
     }
 
     @Test
     void memberIds를_생략하면_프로젝트_팀원_전원이_회의_멤버가_된다() throws Exception {
         String created = mockMvc.perform(post("/api/projects/{projectId}/meetings", projectId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "전체 회의", "agenda": {"title": "안건"}}
@@ -205,7 +204,7 @@ class MeetingApiIntegrationTest {
         assertThat(jdbcTemplate.queryForList(
                 "select member_id from mp_meeting_member where meeting_id = ? and role = 'MEMBER'", Long.class, meetingId))
                 .containsExactlyInAnyOrder(teammateId, bystanderId);
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, bystanderId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(bystanderId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.myRole").value("MEMBER"));
     }
@@ -213,7 +212,7 @@ class MeetingApiIntegrationTest {
     @Test
     void 팀원이_아닌_회원을_지정하면_400이고_회의는_저장되지_않는다() throws Exception {
         mockMvc.perform(post("/api/projects/{projectId}/meetings", projectId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "회의", "memberIds": [%d, %d], "agenda": {"title": "안건"}}
@@ -239,7 +238,7 @@ class MeetingApiIntegrationTest {
         jdbcTemplate.update("update tb_project set d_date = ? where id = ?", NOW, projectId);
 
         mockMvc.perform(post("/api/projects/{projectId}/meetings", projectId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"회의\", \"agenda\": {\"title\": \"안건\"}}"))
                 .andExpect(status().isNotFound())
@@ -250,7 +249,7 @@ class MeetingApiIntegrationTest {
     void 진행_중인_안건을_끝낸_뒤_JWT로_종료하면_상태와_시각만_바뀌고_나머지_데이터는_유지된다() throws Exception {
         long meetingId = createMeeting();
         mockMvc.perform(patch("/api/meetings/{meetingId}", meetingId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"바꾼 이름\"}"))
                 .andExpect(status().isOk());
@@ -271,7 +270,7 @@ class MeetingApiIntegrationTest {
         List<Map<String, Object>> members = findMembers(meetingId);
 
         String ended = mockMvc.perform(post("/api/meetings/{meetingId}/end", meetingId)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtTokenProvider.createAccessToken(hostId)))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("MEETING_END_SUCCESS"))
                 .andExpect(jsonPath("$.data.meetingId").value(meetingId))
@@ -338,12 +337,12 @@ class MeetingApiIntegrationTest {
         jdbcTemplate.update("update tb_meeting set e_date = ? where id = ?", NOW, meetingId);
         Map<String, Object> ended = findMeeting(meetingId);
 
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, teammateId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(teammateId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.data.endedAt").value("2026-12-18T14:00:00+09:00"))
                 .andExpect(jsonPath("$.data.currentAgenda").isEmpty());
-        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(MEMBER_HEADER, teammateId))
+        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(HttpHeaders.AUTHORIZATION, bearer(teammateId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.meetings[0].meetingId").value(meetingId))
                 .andExpect(jsonPath("$.data.meetings[0].status").value("COMPLETED"))
@@ -354,7 +353,7 @@ class MeetingApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("MEETING_ALREADY_COMPLETED"))
                 .andExpect(jsonPath("$.message").value("이미 종료된 회의입니다."));
         mockMvc.perform(patch("/api/meetings/{meetingId}", meetingId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"바꾼 이름\"}"))
                 .andExpect(status().isConflict())
@@ -362,10 +361,10 @@ class MeetingApiIntegrationTest {
                 .andExpect(jsonPath("$.message").value("종료된 회의는 수정할 수 없습니다."));
         assertThat(findMeeting(meetingId)).isEqualTo(ended);
 
-        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isOk());
         assertThat(findMeeting(meetingId)).containsEntry("status", "COMPLETED").containsEntry("e_date", NOW);
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isNotFound());
         endMeeting(meetingId, hostId)
                 .andExpect(status().isNotFound())
@@ -376,7 +375,7 @@ class MeetingApiIntegrationTest {
     void 진행_중인_회의도_종료하지_않고_삭제할_수_있다() throws Exception {
         long meetingId = createMeeting();
 
-        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.deletedAt").isNotEmpty());
 
@@ -386,7 +385,7 @@ class MeetingApiIntegrationTest {
     // 방장과 팀원 한 명이 참여하고 첫 안건이 진행 중인 회의
     private long createMeeting() throws Exception {
         String created = mockMvc.perform(post("/api/projects/{projectId}/meetings", projectId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "회의", "memberIds": [%d], "agenda": {"title": "안건"}}
@@ -397,7 +396,7 @@ class MeetingApiIntegrationTest {
     }
 
     private ResultActions endMeeting(long meetingId, Long memberId) throws Exception {
-        return mockMvc.perform(post("/api/meetings/{meetingId}/end", meetingId).header(MEMBER_HEADER, memberId));
+        return mockMvc.perform(post("/api/meetings/{meetingId}/end", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(memberId)));
     }
 
     // 안건 상태를 바꾸는 API가 아직 없어 이 회의의 안건만 DB에서 직접 바꾼다
@@ -415,5 +414,9 @@ class MeetingApiIntegrationTest {
 
     private List<Map<String, Object>> findMembers(long meetingId) {
         return jdbcTemplate.queryForList("select * from mp_meeting_member where meeting_id = ? order by member_id", meetingId);
+    }
+
+    private String bearer(Long memberId) {
+        return "Bearer " + jwtTokenProvider.createAccessToken(memberId);
     }
 }

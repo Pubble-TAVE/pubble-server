@@ -11,6 +11,7 @@ import com.pubble.pubble_server.domain.project.entity.ProjectMember;
 import com.pubble.pubble_server.domain.project.entity.ProjectMemberRole;
 import com.pubble.pubble_server.domain.project.repository.ProjectMemberRepository;
 import com.pubble.pubble_server.domain.project.repository.ProjectRepository;
+import com.pubble.pubble_server.global.security.JwtTokenProvider;
 import com.pubble.pubble_server.support.TestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -45,7 +47,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(TestcontainersConfiguration.class)
 class MeetingMemberApiIntegrationTest {
 
-    private static final String MEMBER_HEADER = "X-Member-Id";
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 19, 14, 0, 0);
 
     @Autowired
@@ -60,6 +61,8 @@ class MeetingMemberApiIntegrationTest {
     private MeetingMemberService meetingMemberService;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
 
     private Long projectId;
     private Long hostId;
@@ -84,7 +87,7 @@ class MeetingMemberApiIntegrationTest {
         newbieId = newbie.getId();
 
         String created = mockMvc.perform(post("/api/projects/{projectId}/meetings", projectId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "회의", "memberIds": [%d], "agenda": {"title": "안건"}}
@@ -97,7 +100,7 @@ class MeetingMemberApiIntegrationTest {
     @Test
     void 멤버_추가부터_내보내기와_나가기까지_전체_흐름() throws Exception {
         // 목록: 방장이 먼저, 본인만 isMe
-        mockMvc.perform(get("/api/meetings/{meetingId}/members", meetingId).header(MEMBER_HEADER, teammateId))
+        mockMvc.perform(get("/api/meetings/{meetingId}/members", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(teammateId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.members.length()").value(2))
                 .andExpect(jsonPath("$.data.members[0].memberId").value(hostId))
@@ -107,15 +110,15 @@ class MeetingMemberApiIntegrationTest {
                 .andExpect(jsonPath("$.data.members[1].isMe").value(true));
 
         // 추가 전: 신규 팀원은 회의 멤버가 아니라 목록·상세·멤버 목록 모두 볼 수 없다
-        mockMvc.perform(get("/api/meetings/{meetingId}/members", meetingId).header(MEMBER_HEADER, newbieId))
+        mockMvc.perform(get("/api/meetings/{meetingId}/members", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(newbieId)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MEETING_ACCESS_DENIED"));
-        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(MEMBER_HEADER, newbieId))
+        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(HttpHeaders.AUTHORIZATION, bearer(newbieId)))
                 .andExpect(jsonPath("$.data.meetings").isEmpty());
 
         // 일반 멤버는 추가할 수 없다
         mockMvc.perform(post("/api/meetings/{meetingId}/members", meetingId)
-                        .header(MEMBER_HEADER, teammateId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(teammateId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"memberIds\": [%d]}".formatted(newbieId)))
                 .andExpect(status().isForbidden())
@@ -123,7 +126,7 @@ class MeetingMemberApiIntegrationTest {
 
         // 추가: 신규는 added, 이미 멤버인 팀원은 already
         mockMvc.perform(post("/api/meetings/{meetingId}/members", meetingId)
-                        .header(MEMBER_HEADER, hostId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"memberIds\": [%d, %d]}".formatted(newbieId, teammateId)))
                 .andExpect(status().isCreated())
@@ -134,38 +137,38 @@ class MeetingMemberApiIntegrationTest {
                 .andExpect(jsonPath("$.data.alreadyMemberIds[0]").value(teammateId));
 
         // 추가 후: 신규 팀원이 회의 상세·목록에서 회의를 본다
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, newbieId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(newbieId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.myRole").value("MEMBER"));
-        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(MEMBER_HEADER, newbieId))
+        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(HttpHeaders.AUTHORIZATION, bearer(newbieId)))
                 .andExpect(jsonPath("$.data.meetings[0].meetingId").value(meetingId));
 
         // 내보내기: 방장 자신은 409, 신규는 204, 다시 내보내면 404
-        mockMvc.perform(delete("/api/meetings/{meetingId}/members/{memberId}", meetingId, hostId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}/members/{memberId}", meetingId, hostId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MEETING_HOST_CANNOT_BE_REMOVED"));
-        mockMvc.perform(delete("/api/meetings/{meetingId}/members/{memberId}", meetingId, newbieId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}/members/{memberId}", meetingId, newbieId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isNoContent());
-        mockMvc.perform(delete("/api/meetings/{meetingId}/members/{memberId}", meetingId, newbieId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}/members/{memberId}", meetingId, newbieId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("MEETING_MEMBER_NOT_FOUND"));
 
         // 내보낸 뒤: 상세 403, 목록에서 사라짐
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, newbieId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(newbieId)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MEETING_ACCESS_DENIED"));
-        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(MEMBER_HEADER, newbieId))
+        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(HttpHeaders.AUTHORIZATION, bearer(newbieId)))
                 .andExpect(jsonPath("$.data.meetings").isEmpty());
 
         // 나가기: 방장은 409, 팀원은 204 후 접근 불가, 다시 나가면 403
-        mockMvc.perform(delete("/api/meetings/{meetingId}/members/me", meetingId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}/members/me", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MEETING_HOST_CANNOT_LEAVE"));
-        mockMvc.perform(delete("/api/meetings/{meetingId}/members/me", meetingId).header(MEMBER_HEADER, teammateId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}/members/me", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(teammateId)))
                 .andExpect(status().isNoContent());
-        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, teammateId))
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(teammateId)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(delete("/api/meetings/{meetingId}/members/me", meetingId).header(MEMBER_HEADER, teammateId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}/members/me", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(teammateId)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MEETING_ACCESS_DENIED"));
 
@@ -175,13 +178,13 @@ class MeetingMemberApiIntegrationTest {
 
     @Test
     void 삭제된_회의의_멤버_API는_404() throws Exception {
-        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/meetings/{meetingId}/members", meetingId).header(MEMBER_HEADER, hostId))
+        mockMvc.perform(get("/api/meetings/{meetingId}/members", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("MEETING_NOT_FOUND"));
-        mockMvc.perform(delete("/api/meetings/{meetingId}/members/me", meetingId).header(MEMBER_HEADER, teammateId))
+        mockMvc.perform(delete("/api/meetings/{meetingId}/members/me", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(teammateId)))
                 .andExpect(status().isNotFound());
     }
 
@@ -217,5 +220,9 @@ class MeetingMemberApiIntegrationTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    private String bearer(Long memberId) {
+        return "Bearer " + jwtTokenProvider.createAccessToken(memberId);
     }
 }

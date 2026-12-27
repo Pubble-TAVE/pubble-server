@@ -12,8 +12,6 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 // @CurrentMemberId 파라미터에 JWT 요청자 회원 ID를 넣는다
 public class CurrentMemberIdArgumentResolver implements HandlerMethodArgumentResolver {
 
-    public static final String MEMBER_ID_HEADER = "X-Member-Id";
-
     @Override
     public boolean supportsParameter(MethodParameter parameter) {
         return parameter.hasParameterAnnotation(CurrentMemberId.class)
@@ -27,20 +25,6 @@ public class CurrentMemberIdArgumentResolver implements HandlerMethodArgumentRes
         if (authentication != null && authentication.isAuthenticated() && authentication.getPrincipal() instanceof Long memberId) {
             return memberId;
         }
-
-        // 임시: 기존 회의 API와 테스트가 JWT로 전환될 때까지 X-Member-Id를 지원한다
-        String header = webRequest.getHeader(MEMBER_ID_HEADER);
-        if (header == null || header.isBlank()) {
-            throw new UnauthorizedException();
-        }
-        try {
-            long memberId = Long.parseLong(header.trim());
-            if (memberId <= 0) {
-                throw new UnauthorizedException();
-            }
-            return memberId;
-        } catch (NumberFormatException e) {
-            throw new UnauthorizedException();
-        }
+        throw new UnauthorizedException();
     }
 }
