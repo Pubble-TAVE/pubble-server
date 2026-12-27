@@ -8,6 +8,7 @@ import com.pubble.pubble_server.domain.project.entity.ProjectMember;
 import com.pubble.pubble_server.domain.project.entity.ProjectMemberRole;
 import com.pubble.pubble_server.domain.project.repository.ProjectMemberRepository;
 import com.pubble.pubble_server.domain.project.repository.ProjectRepository;
+import com.pubble.pubble_server.global.security.JwtTokenProvider;
 import com.pubble.pubble_server.support.TestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,11 +16,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -29,7 +35,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 실제 MySQL(Testcontainers)에서 회의 API 전체 흐름 검증: 생성 → 목록 → 조회 → 수정 → 삭제
+// 실제 MySQL(Testcontainers)에서 회의 API 전체 흐름 검증: 생성 → 목록 → 조회 → 수정 → 종료 → 삭제
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -48,6 +54,8 @@ class MeetingApiIntegrationTest {
     private ProjectMemberRepository projectMemberRepository;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
 
     private Long projectId;
     private Long hostId;
@@ -156,8 +164,9 @@ class MeetingApiIntegrationTest {
                 .andExpect(jsonPath("$.data.title").value("바꾼 이름"))
                 .andExpect(jsonPath("$.data.updatedAt").isNotEmpty());
 
-        // 종료된 회의는 수정 불가 (회의 종료 API가 없어 DB 상태를 직접 바꿔 확인)
-        jdbcTemplate.update("update tb_meeting set status = 'COMPLETED' where id = ?", meetingId);
+        // 종료된 회의는 수정 불가
+        changeAgendaStatus(meetingId, "COMPLETED");
+        endMeeting(meetingId, hostId).andExpect(status().isOk());
         mockMvc.perform(patch("/api/meetings/{meetingId}", meetingId)
                         .header(MEMBER_HEADER, hostId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -235,5 +244,176 @@ class MeetingApiIntegrationTest {
                         .content("{\"title\": \"회의\", \"agenda\": {\"title\": \"안건\"}}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("PROJECT_NOT_FOUND"));
+    }
+
+    @Test
+    void 진행_중인_안건을_끝낸_뒤_JWT로_종료하면_상태와_시각만_바뀌고_나머지_데이터는_유지된다() throws Exception {
+        long meetingId = createMeeting();
+        mockMvc.perform(patch("/api/meetings/{meetingId}", meetingId)
+                        .header(MEMBER_HEADER, hostId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"바꾼 이름\"}"))
+                .andExpect(status().isOk());
+        // 종료가 수정 시각을 건드리면 드러나도록 과거 시각으로 바꿔 둔다
+        jdbcTemplate.update("update tb_meeting set u_date = ? where id = ?", NOW, meetingId);
+
+        // 생성 직후에는 첫 안건이 진행 중이라 종료할 수 없고 아무것도 바뀌지 않는다
+        assertThat(findAgendas(meetingId)).extracting(agenda -> agenda.get("status")).containsExactly("IN_PROGRESS");
+        Map<String, Object> before = findMeeting(meetingId);
+        endMeeting(meetingId, hostId)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEETING_HAS_ACTIVE_AGENDA"))
+                .andExpect(jsonPath("$.message").value("진행 중인 안건을 먼저 종료해 주세요."));
+        assertThat(findMeeting(meetingId)).isEqualTo(before);
+
+        changeAgendaStatus(meetingId, "COMPLETED");
+        List<Map<String, Object>> agendas = findAgendas(meetingId);
+        List<Map<String, Object>> members = findMembers(meetingId);
+
+        String ended = mockMvc.perform(post("/api/meetings/{meetingId}/end", meetingId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtTokenProvider.createAccessToken(hostId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("MEETING_END_SUCCESS"))
+                .andExpect(jsonPath("$.data.meetingId").value(meetingId))
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"))
+                .andReturn().getResponse().getContentAsString();
+        String endedAt = JsonPath.read(ended, "$.data.endedAt");
+
+        assertThat(endedAt).endsWith("+09:00");
+        Map<String, Object> after = findMeeting(meetingId);
+        assertThat(after).containsEntry("status", "COMPLETED")
+                .containsEntry("e_date", OffsetDateTime.parse(endedAt).toLocalDateTime());
+        // 상태와 종료 시각 외의 컬럼(제목·시작·수정·삭제 시각 등)은 종료 전과 같다
+        before.remove("status");
+        before.remove("e_date");
+        assertThat(after).containsAllEntriesOf(before);
+        assertThat(findAgendas(meetingId)).isEqualTo(agendas);
+        assertThat(findMembers(meetingId)).isEqualTo(members);
+    }
+
+    @Test
+    void 종료할_수_없는_요청은_거절되고_회의가_바뀌지_않는다() throws Exception {
+        long meetingId = createMeeting();
+        changeAgendaStatus(meetingId, "COMPLETED");
+        Map<String, Object> before = findMeeting(meetingId);
+
+        mockMvc.perform(post("/api/meetings/{meetingId}/end", meetingId))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        endMeeting(meetingId, outsiderId)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MEETING_ACCESS_DENIED"));
+        endMeeting(meetingId, bystanderId)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MEETING_ACCESS_DENIED"));
+        endMeeting(meetingId, teammateId)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MEETING_HOST_ONLY"))
+                .andExpect(jsonPath("$.message").value("회의 방장만 종료할 수 있습니다."));
+        endMeeting(Long.MAX_VALUE, hostId)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MEETING_NOT_FOUND"));
+
+        assertThat(findMeeting(meetingId)).isEqualTo(before);
+    }
+
+    @Test
+    void 대기_중인_안건만_있으면_다른_회의에_진행_중인_안건이_있어도_종료된다() throws Exception {
+        long meetingId = createMeeting();
+        long otherMeetingId = createMeeting();
+        changeAgendaStatus(meetingId, "WAITING");
+
+        endMeeting(meetingId, hostId).andExpect(status().isOk());
+
+        assertThat(findAgendas(meetingId)).extracting(agenda -> agenda.get("status")).containsExactly("WAITING");
+        assertThat(findMeeting(otherMeetingId)).containsEntry("status", "IN_PROGRESS").containsEntry("e_date", null);
+    }
+
+    @Test
+    void 종료된_회의는_조회와_삭제만_되고_재종료와_수정은_거절된다() throws Exception {
+        long meetingId = createMeeting();
+        changeAgendaStatus(meetingId, "COMPLETED");
+        endMeeting(meetingId, hostId).andExpect(status().isOk());
+        // 재종료가 종료 시각을 덮어쓰면 드러나도록 과거 시각으로 바꿔 둔다
+        jdbcTemplate.update("update tb_meeting set e_date = ? where id = ?", NOW, meetingId);
+        Map<String, Object> ended = findMeeting(meetingId);
+
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, teammateId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.endedAt").value("2026-12-18T14:00:00+09:00"))
+                .andExpect(jsonPath("$.data.currentAgenda").isEmpty());
+        mockMvc.perform(get("/api/projects/{projectId}/meetings", projectId).header(MEMBER_HEADER, teammateId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.meetings[0].meetingId").value(meetingId))
+                .andExpect(jsonPath("$.data.meetings[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.meetings[0].endedAt").value("2026-12-18T14:00:00+09:00"));
+
+        endMeeting(meetingId, hostId)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEETING_ALREADY_COMPLETED"))
+                .andExpect(jsonPath("$.message").value("이미 종료된 회의입니다."));
+        mockMvc.perform(patch("/api/meetings/{meetingId}", meetingId)
+                        .header(MEMBER_HEADER, hostId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"바꾼 이름\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEETING_ALREADY_COMPLETED"))
+                .andExpect(jsonPath("$.message").value("종료된 회의는 수정할 수 없습니다."));
+        assertThat(findMeeting(meetingId)).isEqualTo(ended);
+
+        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+                .andExpect(status().isOk());
+        assertThat(findMeeting(meetingId)).containsEntry("status", "COMPLETED").containsEntry("e_date", NOW);
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+                .andExpect(status().isNotFound());
+        endMeeting(meetingId, hostId)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MEETING_NOT_FOUND"));
+    }
+
+    @Test
+    void 진행_중인_회의도_종료하지_않고_삭제할_수_있다() throws Exception {
+        long meetingId = createMeeting();
+
+        mockMvc.perform(delete("/api/meetings/{meetingId}", meetingId).header(MEMBER_HEADER, hostId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deletedAt").isNotEmpty());
+
+        assertThat(findMeeting(meetingId)).containsEntry("status", "IN_PROGRESS").containsEntry("e_date", null);
+    }
+
+    // 방장과 팀원 한 명이 참여하고 첫 안건이 진행 중인 회의
+    private long createMeeting() throws Exception {
+        String created = mockMvc.perform(post("/api/projects/{projectId}/meetings", projectId)
+                        .header(MEMBER_HEADER, hostId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "회의", "memberIds": [%d], "agenda": {"title": "안건"}}
+                                """.formatted(teammateId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(created, "$.data.meetingId")).longValue();
+    }
+
+    private ResultActions endMeeting(long meetingId, Long memberId) throws Exception {
+        return mockMvc.perform(post("/api/meetings/{meetingId}/end", meetingId).header(MEMBER_HEADER, memberId));
+    }
+
+    // 안건 상태를 바꾸는 API가 아직 없어 이 회의의 안건만 DB에서 직접 바꾼다
+    private void changeAgendaStatus(long meetingId, String status) {
+        jdbcTemplate.update("update tb_agenda set status = ? where meeting_id = ?", status, meetingId);
+    }
+
+    private Map<String, Object> findMeeting(long meetingId) {
+        return jdbcTemplate.queryForMap("select * from tb_meeting where id = ?", meetingId);
+    }
+
+    private List<Map<String, Object>> findAgendas(long meetingId) {
+        return jdbcTemplate.queryForList("select * from tb_agenda where meeting_id = ? order by id", meetingId);
+    }
+
+    private List<Map<String, Object>> findMembers(long meetingId) {
+        return jdbcTemplate.queryForList("select * from mp_meeting_member where meeting_id = ? order by member_id", meetingId);
     }
 }

@@ -6,6 +6,7 @@ import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingRequest;
 import com.pubble.pubble_server.domain.meeting.dto.CreateMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.DeleteMeetingResponse;
+import com.pubble.pubble_server.domain.meeting.dto.EndMeetingResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingDetailResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse;
 import com.pubble.pubble_server.domain.meeting.dto.MeetingListResponse.MeetingSummary;
@@ -42,7 +43,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-// 회의 생성·조회·수정·삭제
+// 회의 생성·조회·수정·종료·삭제
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -123,17 +124,28 @@ public class MeetingService {
         if (request.hasNoFields()) {
             throw new NoFieldsToUpdateException();
         }
-        Meeting meeting = findActiveMeeting(meetingId);
+        Meeting meeting = findActiveMeetingForUpdate(meetingId);
         meetingAccessValidator.validateHost(meetingId, memberId, MeetingHostOnlyException::forUpdate);
 
         meeting.changeTitle(request.title(), now());
         return UpdateMeetingResponse.of(meeting, memberId);
     }
 
+    // 회의 종료: 회의를 잠그고 조회 → 방장 확인 → 진행 중인 안건 확인 → (엔티티에서) 종료 가능 여부 확인 후 종료
+    @Transactional
+    public EndMeetingResponse endMeeting(Long memberId, Long meetingId) {
+        Meeting meeting = findActiveMeetingForUpdate(meetingId);
+        meetingAccessValidator.validateHost(meetingId, memberId, MeetingHostOnlyException::forEnd);
+
+        boolean hasActiveAgenda = agendaRepository.existsByMeeting_IdAndStatus(meetingId, AgendaStatus.IN_PROGRESS);
+        meeting.end(hasActiveAgenda, now());
+        return EndMeetingResponse.from(meeting);
+    }
+
     // 회의 삭제(soft delete): 삭제 시각만 기록하고, 이후 조회에서 삭제된 회의는 제외된다
     @Transactional
     public DeleteMeetingResponse deleteMeeting(Long memberId, Long meetingId) {
-        Meeting meeting = findActiveMeeting(meetingId);
+        Meeting meeting = findActiveMeetingForUpdate(meetingId);
         meetingAccessValidator.validateHost(meetingId, memberId, MeetingHostOnlyException::forDelete);
 
         meeting.delete(now());
@@ -175,6 +187,13 @@ public class MeetingService {
 
     private Meeting findActiveMeeting(Long meetingId) {
         return meetingRepository.findByIdAndDeletedAtIsNull(meetingId)
+                .orElseThrow(MeetingNotFoundException::new);
+    }
+
+    // 종료·수정·삭제가 겹쳐 종료 상태가 덮어써지지 않도록 회의 행을 잠근다
+    // 잠금을 기다린 뒤 최신 데이터를 읽도록 트랜잭션의 첫 조회로 호출한다
+    private Meeting findActiveMeetingForUpdate(Long meetingId) {
+        return meetingRepository.findActiveByIdForUpdate(meetingId)
                 .orElseThrow(MeetingNotFoundException::new);
     }
 

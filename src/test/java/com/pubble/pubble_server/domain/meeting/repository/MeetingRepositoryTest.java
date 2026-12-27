@@ -18,6 +18,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -148,6 +149,41 @@ class MeetingRepositoryTest {
         em.clear();
 
         assertThat(meetingRepository.findByIdAndDeletedAtIsNull(meeting.getId())).isEmpty();
+    }
+
+    @Test
+    void 잠금_조회도_삭제된_회의는_제외한다() {
+        Meeting active = persistMeeting(project, "회의");
+        Meeting deleted = persistMeeting(project, "삭제된 회의");
+        deleted.delete(NOW);
+        em.flush();
+        em.clear();
+
+        assertThat(meetingRepository.findActiveByIdForUpdate(active.getId())).isPresent();
+        assertThat(meetingRepository.findActiveByIdForUpdate(deleted.getId())).isEmpty();
+    }
+
+    @Test
+    void 진행_중_안건_존재_여부는_해당_회의의_IN_PROGRESS_안건만_본다() {
+        Meeting active = persistMeeting(project, "진행 중 안건");
+        Meeting waiting = persistMeeting(project, "대기 안건만");
+        Meeting completed = persistMeeting(project, "완료 안건만");
+        em.persist(Agenda.startFirst(active, "안건", NOW));
+        persistAgenda(waiting, AgendaStatus.WAITING);
+        persistAgenda(completed, AgendaStatus.COMPLETED);
+        em.flush();
+        em.clear();
+
+        assertThat(agendaRepository.existsByMeeting_IdAndStatus(active.getId(), AgendaStatus.IN_PROGRESS)).isTrue();
+        assertThat(agendaRepository.existsByMeeting_IdAndStatus(waiting.getId(), AgendaStatus.IN_PROGRESS)).isFalse();
+        assertThat(agendaRepository.existsByMeeting_IdAndStatus(completed.getId(), AgendaStatus.IN_PROGRESS)).isFalse();
+    }
+
+    // 안건을 대기·완료 상태로 만드는 기능이 아직 없어 상태를 직접 넣는다
+    private void persistAgenda(Meeting meeting, AgendaStatus status) {
+        Agenda agenda = Agenda.startFirst(meeting, "안건", NOW);
+        ReflectionTestUtils.setField(agenda, "status", status);
+        em.persist(agenda);
     }
 
     @Test
