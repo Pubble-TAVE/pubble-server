@@ -20,12 +20,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static com.pubble.pubble_server.support.TestAuthentication.member;
 
 @WebMvcTest(MemberController.class)
 @Import({SecurityConfig.class, JacksonConfig.class})
 class MemberControllerTest {
-
-    private static final String MEMBER_HEADER = "X-Member-Id";
 
     @Autowired
     private MockMvc mockMvc;
@@ -37,7 +36,7 @@ class MemberControllerTest {
     void 내_정보_조회_성공시_회원_정보를_반환한다() throws Exception {
         given(memberService.getMyInfo(7L)).willReturn(new MemberResponse(7L, "member@pubble.com", "퍼블이"));
 
-        mockMvc.perform(get("/api/users/me").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(get("/api/users/me").with(member(7L)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200))
                 .andExpect(jsonPath("$.success").value(true))
@@ -60,7 +59,7 @@ class MemberControllerTest {
     void 회원이_없으면_404_USER_NOT_FOUND() throws Exception {
         given(memberService.getMyInfo(7L)).willThrow(new CurrentMemberNotFoundException());
 
-        mockMvc.perform(get("/api/users/me").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(get("/api/users/me").with(member(7L)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"))
                 .andExpect(jsonPath("$.message").value("사용자를 찾을 수 없습니다."));
@@ -72,7 +71,7 @@ class MemberControllerTest {
                 .willReturn(new MemberResponse(7L, "member@pubble.com", "새닉네임"));
 
         mockMvc.perform(patch("/api/users/me")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"nickname\": \"새닉네임\"}"))
                 .andExpect(status().isOk())
@@ -83,14 +82,14 @@ class MemberControllerTest {
     @Test
     void 닉네임이_한_글자거나_20자를_넘으면_400() throws Exception {
         mockMvc.perform(patch("/api/users/me")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"nickname\": \"한\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("nickname"));
 
         mockMvc.perform(patch("/api/users/me")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"nickname\": \"%s\"}".formatted("가".repeat(21))))
                 .andExpect(status().isBadRequest());
@@ -98,7 +97,7 @@ class MemberControllerTest {
 
     @Test
     void 회원탈퇴_성공시_204() throws Exception {
-        mockMvc.perform(delete("/api/users/me").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(delete("/api/users/me").with(member(7L)))
                 .andExpect(status().isNoContent());
         org.mockito.Mockito.verify(memberService).withdraw(7L);
     }

@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -28,8 +29,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class MemberApiIntegrationTest {
-
-    private static final String MEMBER_HEADER = "X-Member-Id";
 
     @Autowired
     private MockMvc mockMvc;
@@ -123,7 +122,7 @@ class MemberApiIntegrationTest {
     void 인증된_회원은_내_정보를_조회한다() throws Exception {
         Member member = memberRepository.save(Member.create("my-info@pubble.com", "encoded-password", "내정보"));
 
-        mockMvc.perform(get("/api/users/me").header(MEMBER_HEADER, member.getId()))
+        mockMvc.perform(get("/api/users/me").header(HttpHeaders.AUTHORIZATION, bearer(member.getId())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("MEMBER_READ_SUCCESS"))
                 .andExpect(jsonPath("$.data.memberId").value(member.getId()))
@@ -133,7 +132,7 @@ class MemberApiIntegrationTest {
 
     @Test
     void 존재하지_않는_회원의_내_정보는_404() throws Exception {
-        mockMvc.perform(get("/api/users/me").header(MEMBER_HEADER, Long.MAX_VALUE))
+        mockMvc.perform(get("/api/users/me").header(HttpHeaders.AUTHORIZATION, bearer(Long.MAX_VALUE)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
     }
@@ -195,5 +194,9 @@ class MemberApiIntegrationTest {
         mockMvc.perform(delete("/api/users/me").header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("USER_ALREADY_WITHDRAWN"));
+    }
+
+    private String bearer(Long memberId) {
+        return "Bearer " + jwtTokenProvider.createAccessToken(memberId);
     }
 }

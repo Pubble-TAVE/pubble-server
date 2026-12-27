@@ -14,6 +14,7 @@ import com.pubble.pubble_server.domain.project.repository.ProjectMemberRepositor
 import com.pubble.pubble_server.domain.project.repository.ProjectRepository;
 import com.pubble.pubble_server.global.exception.BusinessException;
 import com.pubble.pubble_server.global.exception.ErrorCode;
+import com.pubble.pubble_server.global.security.JwtTokenProvider;
 import com.pubble.pubble_server.support.TestcontainersConfiguration;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -23,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -68,6 +70,8 @@ class MeetingConcurrencyTest {
     private EntityManager entityManager;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
     @Autowired
     private MySQLContainer<?> mysqlContainer;
 
@@ -143,7 +147,7 @@ class MeetingConcurrencyTest {
         CyclicBarrier barrier = new CyclicBarrier(2);
         Callable<Integer> request = () -> {
             barrier.await(5, TimeUnit.SECONDS);
-            return mockMvc.perform(post("/api/meetings/{meetingId}/end", meetingId).header("X-Member-Id", hostId))
+            return mockMvc.perform(post("/api/meetings/{meetingId}/end", meetingId).header(HttpHeaders.AUTHORIZATION, bearer(hostId)))
                     .andReturn().getResponse().getStatus();
         };
         Future<Integer> first = executor.submit(request);
@@ -246,5 +250,9 @@ class MeetingConcurrencyTest {
     }
 
     private record MeetingRow(String title, String status, LocalDateTime updatedAt, LocalDateTime endedAt, LocalDateTime deletedAt) {
+    }
+
+    private String bearer(Long memberId) {
+        return "Bearer " + jwtTokenProvider.createAccessToken(memberId);
     }
 }

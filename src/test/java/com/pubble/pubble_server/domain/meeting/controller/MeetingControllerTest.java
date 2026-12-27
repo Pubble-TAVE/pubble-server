@@ -48,12 +48,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static com.pubble.pubble_server.support.TestAuthentication.member;
 
 @WebMvcTest(MeetingController.class)
 @Import({SecurityConfig.class, JacksonConfig.class})
 class MeetingControllerTest {
 
-    private static final String MEMBER_HEADER = "X-Member-Id";
     private static final LocalDateTime STARTED_AT = LocalDateTime.of(2026, 12, 15, 18, 0, 0);
 
     @Autowired
@@ -69,7 +69,7 @@ class MeetingControllerTest {
                         new CreateMeetingResponse.AgendaResponse(45L, "MVP 기능 범위 확정", AgendaStatus.IN_PROGRESS, STARTED_AT)));
 
         mockMvc.perform(post("/api/projects/3/meetings")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "12월 2주차 정기 회의", "memberIds": [5, 8], "agenda": {"title": "MVP 기능 범위 확정"}}
@@ -90,7 +90,7 @@ class MeetingControllerTest {
     @Test
     void 회의_생성_memberIds에_null_원소가_있으면_400_INVALID_REQUEST() throws Exception {
         mockMvc.perform(post("/api/projects/3/meetings")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "회의", "memberIds": [5, null], "agenda": {"title": "안건"}}
@@ -108,7 +108,7 @@ class MeetingControllerTest {
                 .willThrow(new NotProjectMemberIncludedException(List.of(12L)));
 
         mockMvc.perform(post("/api/projects/3/meetings")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "회의", "memberIds": [5, 12], "agenda": {"title": "안건"}}
@@ -125,7 +125,7 @@ class MeetingControllerTest {
     @Test
     void 회의_생성_입력이_비면_400_INVALID_REQUEST와_필드별_errors를_반환한다() throws Exception {
         mockMvc.perform(post("/api/projects/3/meetings")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": " ", "agenda": {"title": ""}}
@@ -141,7 +141,7 @@ class MeetingControllerTest {
     @Test
     void 회의_이름이_50자를_넘으면_400() throws Exception {
         mockMvc.perform(post("/api/projects/3/meetings")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"%s\", \"agenda\": {\"title\": \"안건\"}}".formatted("가".repeat(51))))
                 .andExpect(status().isBadRequest())
@@ -152,14 +152,14 @@ class MeetingControllerTest {
     @Test
     void 회의_이름이_정확히_50자면_통과한다() throws Exception {
         mockMvc.perform(post("/api/projects/3/meetings")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"%s\", \"agenda\": {\"title\": \"안건\"}}".formatted("가".repeat(50))))
                 .andExpect(status().isCreated());
     }
 
     @Test
-    void 요청자_헤더가_없으면_입력_검증보다_먼저_401_UNAUTHORIZED() throws Exception {
+    void 인증_정보가_없으면_입력_검증보다_먼저_401_UNAUTHORIZED() throws Exception {
         mockMvc.perform(post("/api/projects/3/meetings")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
@@ -170,19 +170,12 @@ class MeetingControllerTest {
     }
 
     @Test
-    void 요청자_헤더가_숫자가_아니면_401() throws Exception {
-        mockMvc.perform(get("/api/meetings/2").header(MEMBER_HEADER, "abc"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-    }
-
-    @Test
     void 회의_목록은_null_필드도_그대로_포함한다() throws Exception {
         given(meetingService.getMeetings(7L, 3L, null, 20)).willReturn(new MeetingListResponse(
                 List.of(new MeetingListResponse.MeetingSummary(1L, "회의", MeetingStatus.COMPLETED, 7L, STARTED_AT, null, null, null)),
                 false, null));
 
-        mockMvc.perform(get("/api/projects/3/meetings").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(get("/api/projects/3/meetings").with(member(7L)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("MEETING_LIST_READ_SUCCESS"))
                 .andExpect(jsonPath("$.data.meetings[0].endedAt").value((Object) null))
@@ -194,18 +187,18 @@ class MeetingControllerTest {
 
     @Test
     void 회의_목록_size가_범위를_벗어나면_400_INVALID_REQUEST() throws Exception {
-        mockMvc.perform(get("/api/projects/3/meetings").param("size", "51").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(get("/api/projects/3/meetings").param("size", "51").with(member(7L)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.errors").doesNotExist());
-        mockMvc.perform(get("/api/projects/3/meetings").param("size", "0").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(get("/api/projects/3/meetings").param("size", "0").with(member(7L)))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(meetingService);
     }
 
     @Test
     void 경로_ID가_숫자가_아니면_400_INVALID_REQUEST() throws Exception {
-        mockMvc.perform(get("/api/meetings/abc").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(get("/api/meetings/abc").with(member(7L)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
@@ -214,7 +207,7 @@ class MeetingControllerTest {
     void 없는_회의를_조회하면_404_MEETING_NOT_FOUND() throws Exception {
         given(meetingService.getMeeting(7L, 99L)).willThrow(new MeetingNotFoundException());
 
-        mockMvc.perform(get("/api/meetings/99").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(get("/api/meetings/99").with(member(7L)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.code").value("MEETING_NOT_FOUND"))
@@ -225,7 +218,7 @@ class MeetingControllerTest {
     @Test
     void 회의_수정_이름이_빈_값이면_400과_errors() throws Exception {
         mockMvc.perform(patch("/api/meetings/2")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"  \"}"))
                 .andExpect(status().isBadRequest())
@@ -240,7 +233,7 @@ class MeetingControllerTest {
                 .willThrow(new NoFieldsToUpdateException());
 
         mockMvc.perform(patch("/api/meetings/2")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
@@ -250,7 +243,7 @@ class MeetingControllerTest {
     @Test
     void 회의_수정_바디가_JSON이_아니면_400_INVALID_REQUEST() throws Exception {
         mockMvc.perform(patch("/api/meetings/2")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("not-json"))
                 .andExpect(status().isBadRequest())
@@ -261,7 +254,7 @@ class MeetingControllerTest {
     void 방장이_아닌_사람이_삭제하면_403_MEETING_HOST_ONLY() throws Exception {
         given(meetingService.deleteMeeting(anyLong(), anyLong())).willThrow(MeetingHostOnlyException.forDelete());
 
-        mockMvc.perform(delete("/api/meetings/2").header(MEMBER_HEADER, "8"))
+        mockMvc.perform(delete("/api/meetings/2").with(member(8L)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MEETING_HOST_ONLY"))
                 .andExpect(jsonPath("$.message").value("회의 방장만 삭제할 수 있습니다."));
@@ -272,7 +265,7 @@ class MeetingControllerTest {
         given(meetingService.endMeeting(7L, 2L))
                 .willReturn(new EndMeetingResponse(2L, MeetingStatus.COMPLETED, LocalDateTime.of(2026, 12, 23, 15, 0, 0)));
 
-        mockMvc.perform(post("/api/meetings/2/end").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(post("/api/meetings/2/end").with(member(7L)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200))
                 .andExpect(jsonPath("$.success").value(true))
@@ -289,7 +282,7 @@ class MeetingControllerTest {
     void 회의_종료_실패시_명세의_상태와_코드와_메시지를_반환한다(BusinessException exception, int status, String code, String message) throws Exception {
         given(meetingService.endMeeting(7L, 2L)).willThrow(exception);
 
-        mockMvc.perform(post("/api/meetings/2/end").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(post("/api/meetings/2/end").with(member(7L)))
                 .andExpect(status().is(status))
                 .andExpect(jsonPath("$.status").value(status))
                 .andExpect(jsonPath("$.success").value(false))
@@ -309,7 +302,7 @@ class MeetingControllerTest {
     }
 
     @Test
-    void 회의_종료_요청자_정보가_없으면_401_UNAUTHORIZED() throws Exception {
+    void 회의_종료_인증_정보가_없으면_401_UNAUTHORIZED() throws Exception {
         mockMvc.perform(post("/api/meetings/2/end"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
@@ -319,7 +312,7 @@ class MeetingControllerTest {
 
     @Test
     void 회의_종료_경로_ID가_숫자가_아니면_400_INVALID_REQUEST() throws Exception {
-        mockMvc.perform(post("/api/meetings/abc/end").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(post("/api/meetings/abc/end").with(member(7L)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.message").value("요청 값이 올바르지 않습니다."));

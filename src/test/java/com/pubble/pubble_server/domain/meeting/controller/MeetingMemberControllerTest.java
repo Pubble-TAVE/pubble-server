@@ -35,12 +35,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static com.pubble.pubble_server.support.TestAuthentication.member;
 
 @WebMvcTest(MeetingMemberController.class)
 @Import({SecurityConfig.class, JacksonConfig.class})
 class MeetingMemberControllerTest {
 
-    private static final String MEMBER_HEADER = "X-Member-Id";
     private static final LocalDateTime ADDED_AT = LocalDateTime.of(2026, 12, 15, 18, 0, 0);
 
     @Autowired
@@ -55,7 +55,7 @@ class MeetingMemberControllerTest {
                 new MeetingMembersResponse.MemberItem(7L, "방장", MeetingRole.HOST, true, ADDED_AT),
                 new MeetingMembersResponse.MemberItem(5L, "팀원", MeetingRole.MEMBER, false, ADDED_AT))));
 
-        mockMvc.perform(get("/api/meetings/12/members").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(get("/api/meetings/12/members").with(member(7L)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("MEETING_MEMBER_LIST_READ_SUCCESS"))
                 .andExpect(jsonPath("$.data.meetingId").value(12))
@@ -76,7 +76,7 @@ class MeetingMemberControllerTest {
                         List.of(8L)));
 
         mockMvc.perform(post("/api/meetings/12/members")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"memberIds\": [5, 8]}"))
                 .andExpect(status().isCreated())
@@ -94,7 +94,7 @@ class MeetingMemberControllerTest {
                 .willReturn(new AddMeetingMembersResponse(12L, List.of(), List.of(5L)));
 
         mockMvc.perform(post("/api/meetings/12/members")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"memberIds\": [5]}"))
                 .andExpect(status().isCreated())
@@ -105,7 +105,7 @@ class MeetingMemberControllerTest {
     @Test
     void 회의_멤버_추가_memberIds가_빈_배열이면_400() throws Exception {
         mockMvc.perform(post("/api/meetings/12/members")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"memberIds\": []}"))
                 .andExpect(status().isBadRequest())
@@ -118,13 +118,13 @@ class MeetingMemberControllerTest {
     @Test
     void 회의_멤버_추가_memberIds가_없거나_null_원소면_400() throws Exception {
         mockMvc.perform(post("/api/meetings/12/members")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("memberIds"));
         mockMvc.perform(post("/api/meetings/12/members")
-                        .header(MEMBER_HEADER, "7")
+                        .with(member(7L))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"memberIds\": [5, null]}"))
                 .andExpect(status().isBadRequest())
@@ -134,7 +134,7 @@ class MeetingMemberControllerTest {
 
     @Test
     void 회의_나가기_성공시_204와_빈_본문() throws Exception {
-        mockMvc.perform(delete("/api/meetings/12/members/me").header(MEMBER_HEADER, "5"))
+        mockMvc.perform(delete("/api/meetings/12/members/me").with(member(5L)))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
         verify(meetingMemberService).leaveMeeting(5L, 12L);
@@ -145,14 +145,14 @@ class MeetingMemberControllerTest {
     void 방장이_나가면_409_MEETING_HOST_CANNOT_LEAVE() throws Exception {
         willThrow(new MeetingHostCannotLeaveException()).given(meetingMemberService).leaveMeeting(7L, 12L);
 
-        mockMvc.perform(delete("/api/meetings/12/members/me").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(delete("/api/meetings/12/members/me").with(member(7L)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MEETING_HOST_CANNOT_LEAVE"));
     }
 
     @Test
     void 회의_멤버_내보내기_성공시_204이고_나가기와_경로가_겹치지_않는다() throws Exception {
-        mockMvc.perform(delete("/api/meetings/12/members/5").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(delete("/api/meetings/12/members/5").with(member(7L)))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
         verify(meetingMemberService).removeMeetingMember(7L, 12L, 5L);
@@ -163,13 +163,13 @@ class MeetingMemberControllerTest {
     void 내보낼_대상이_회의_멤버가_아니면_404_MEETING_MEMBER_NOT_FOUND() throws Exception {
         willThrow(new MeetingMemberNotFoundException()).given(meetingMemberService).removeMeetingMember(7L, 12L, 99L);
 
-        mockMvc.perform(delete("/api/meetings/12/members/99").header(MEMBER_HEADER, "7"))
+        mockMvc.perform(delete("/api/meetings/12/members/99").with(member(7L)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("MEETING_MEMBER_NOT_FOUND"));
     }
 
     @Test
-    void 요청자_헤더가_없으면_401() throws Exception {
+    void 인증_정보가_없으면_401() throws Exception {
         mockMvc.perform(delete("/api/meetings/12/members/me"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
