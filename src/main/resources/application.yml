@@ -27,3 +27,12 @@ jwt:
     expiration:
       access: 86400000
       refresh: 1209600000
+
+websocket:
+  # 접속을 허용할 프론트 여러 개의 주소
+  allowed-origins: "${WEBSOCKET_ALLOWED_ORIGINS}"
+
+logging:
+  level:
+    # 깨진 STOMP 요청의 원문을 남기므로 끈다. 실패 기록은 StompErrorHandler가 남긴다
+    org.springframework.web.socket.messaging.StompSubProtocolHandler: "OFF"
