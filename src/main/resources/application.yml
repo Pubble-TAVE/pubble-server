@@ -1,29 +1,53 @@
+
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+
 spring:
   application:
     name: pubble-server
+
   # 로컬 .env 자동 로드 (파일 없으면 무시, 환경변수가 우선)
   config:
     import: optional:file:.env[.properties]
+
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
+
   jpa:
     hibernate:
       ddl-auto: update
     show-sql: true
 
-#스웨거 설정
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+
+# Swagger 설정
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
     tags-sorter: alpha
     operations-sorter: method
 
+# JWT 설정
 jwt:
   token:
     secret-key: ${JWT_SECRET_KEY}
     expiration:
       access: 86400000
       refresh: 1209600000
+
+# Actuator 헬스체크 설정
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
