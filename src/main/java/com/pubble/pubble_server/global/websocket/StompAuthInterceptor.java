@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 // STOMP 연결(CONNECT /ws)에서 JWT와 회원을 확인하고, 인증 상태에 따라 이후 요청을 막는다
 @Component
@@ -33,6 +34,7 @@ public class StompAuthInterceptor implements ChannelInterceptor {
     private static final String STOMP_VERSION = "1.2";
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String AUTHENTICATED_ATTRIBUTE = StompAuthInterceptor.class.getName() + ".AUTHENTICATED";
+    private static final Pattern ALLOWED_SEND_DESTINATION = Pattern.compile("/app/meetings/\\d+/(messages|read)");
 
     private final JwtTokenProvider jwtTokenProvider;
     private final MemberRepository memberRepository;
@@ -53,12 +55,22 @@ public class StompAuthInterceptor implements ChannelInterceptor {
         if (!isAuthenticated(message)) {
             throw new UnauthorizedException();
         }
-        // 임시: 구독 권한 검사(WS-3), 메시지 전송(WS-2)·읽음(WS-4) 처리, 에러 전달(WS-5)이 없어 응답 없이 버린다.
-        // 그대로 전달하면 다른 회의를 구독하거나 브로커 경로로 직접 보낼 수 있다. WS-2~5를 구현할 때 허용할 경로만 연다
-        if (messageType == SimpMessageType.MESSAGE || messageType == SimpMessageType.SUBSCRIBE) {
+        // 메시지 전송(WS-2)과 읽음(WS-4)만 통과시킨다. 나머지 경로를 열면 브로커(/topic)로 직접 보내 저장 없이 방에 뿌릴 수 있다
+        if (messageType == SimpMessageType.MESSAGE && !isAllowedSend(message)) {
+            return null;
+        }
+        // 임시: 구독 권한 검사(WS-3)와 에러 전달(WS-5)이 없어 응답 없이 버린다. 그대로 전달하면 다른 회의를 구독할 수 있다
+        if (messageType == SimpMessageType.SUBSCRIBE) {
             return null;
         }
         return message;
+    }
+
+    private boolean isAllowedSend(Message<?> message) {
+        // 메시지가 어디로 가는지
+        String destination = SimpMessageHeaderAccessor.getDestination(message.getHeaders());
+        // 주소가 있고 허용한 모양과 똑같으면 true
+        return destination != null && ALLOWED_SEND_DESTINATION.matcher(destination).matches();
     }
 
     // 버전 → 토큰 → 회원 순서로 확인한 뒤, 이 연결의 사용자로 회원 ID를 등록한다
