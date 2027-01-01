@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMemberId;
+import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingRepository;
 import com.pubble.pubble_server.domain.meeting.service.MeetingAccessValidator;
@@ -57,7 +58,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 
 // 회의에서 빠진 회원의 구독 해제를 실제 서버·MySQL에서 검증. 동시성은 정해진 지점에서 멤버를 제거해 순서를 고정한다
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -82,7 +85,7 @@ class MeetingUnsubscribeIntegrationTest {
     private ProjectRepository projectRepository;
     @Autowired
     private MeetingRepository meetingRepository;
-    @Autowired
+    @MockitoSpyBean
     private MeetingMemberRepository meetingMemberRepository;
     @Autowired
     private MeetingMemberService meetingMemberService;
@@ -295,6 +298,42 @@ class MeetingUnsubscribeIntegrationTest {
         assertThat(output.getAll()).contains("구독 해제 실패").doesNotContain("내부 오류 내용");
     }
 
+    @Test
+    void 프로젝트에서_빠지면_그_프로젝트의_회의만_모든_탭에서_해제된다() throws Exception {
+        Meeting second = saveMeeting(meeting.getProject());
+        Meeting otherProject = saveMeeting();
+        StompTestClient tab1 = connectAndSubscribe(member, meeting, second, otherProject);
+        StompTestClient tab2 = connectAndSubscribe(member, meeting, second, otherProject);
+        connectAndSubscribe(host, meeting);
+
+        removeFromProjectMeetings();
+
+        assertThat(broadcast(meeting)).isEqualTo(1);
+        assertThat(broadcast(second)).isZero();
+        assertThat(broadcast(otherProject)).isEqualTo(2);
+        assertThat(tab1.receive()).contains("destination:" + topic(otherProject) + "\n");
+        assertThat(tab2.receive()).contains("destination:" + topic(otherProject) + "\n");
+    }
+
+    @Test
+    void 프로젝트_회의_제거가_중간에_실패하면_모두_롤백되고_구독도_유지된다() throws Exception {
+        Meeting second = saveMeeting(meeting.getProject());
+        connectAndSubscribe(member, meeting, second);
+        doThrow(new DataAccessResourceFailureException("실패"))
+                .when(meetingMemberRepository).deleteMember(second.getId(), member.getId(), MeetingRole.MEMBER);
+
+        assertThatThrownBy(this::removeFromProjectMeetings).isInstanceOf(DataAccessResourceFailureException.class);
+
+        assertThat(isMember()).isTrue();
+        assertThat(broadcast(meeting)).isEqualTo(1);
+        assertThat(broadcast(second)).isEqualTo(1);
+    }
+
+    private void removeFromProjectMeetings() {
+        transactionTemplate.executeWithoutResult(status ->
+                meetingMemberService.removeMemberFromProjectMeetings(meeting.getProject().getId(), member.getId()));
+    }
+
     private void assertSubscribeRejectedByRecheck() throws Exception {
         StompTestClient client = connect(member);
         subscribe(client, "1", topic(meeting));
@@ -395,7 +434,10 @@ class MeetingUnsubscribeIntegrationTest {
 
     // host가 방장, member가 일반 멤버인 회의
     private Meeting saveMeeting() {
-        Project project = projectRepository.save(Project.create("프로젝트", NOW));
+        return saveMeeting(projectRepository.save(Project.create("프로젝트", NOW)));
+    }
+
+    private Meeting saveMeeting(Project project) {
         Meeting saved = meetingRepository.save(Meeting.start(project, "회의", NOW));
         meetingMemberRepository.save(MeetingMember.host(saved, host, NOW));
         addMember(saved);

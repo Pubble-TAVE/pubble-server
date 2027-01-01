@@ -23,6 +23,7 @@ import com.pubble.pubble_server.domain.project.repository.ProjectMemberRepositor
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -107,6 +108,21 @@ public class MeetingMemberService {
             throw new MeetingAccessDeniedException();
         }
         eventPublisher.publishEvent(new MeetingMemberRemovedEvent(meetingId, memberId));
+    }
+
+    // 프로젝트에서 빠진 회원을 그 프로젝트의 회의에서 제거 (프로젝트 나가기·내보내기에서 호출하는 내부 메서드)
+    // 방장인 회의와 삭제된 회의는 그대로 두고, 그사이 이미 빠진 회의는 건너뛴다
+    // 팀원 삭제와 함께 커밋·롤백되도록 호출한 쪽의 트랜잭션이 반드시 있어야 한다
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void removeMemberFromProjectMeetings(Long projectId, Long memberId) {
+        // deleteMember가 영속성 컨텍스트를 비우므로, 호출한 쪽이 아직 DB에 반영하지 않은 변경(팀원 삭제 등)을 먼저 반영한다
+        meetingMemberRepository.flush();
+        List<Long> meetingIds = meetingMemberRepository.findActiveMeetingIdsInProject(projectId, memberId, MeetingRole.MEMBER);
+        for (Long meetingId : meetingIds) {
+            if (meetingMemberRepository.deleteMember(meetingId, memberId, MeetingRole.MEMBER) == 1) {
+                eventPublisher.publishEvent(new MeetingMemberRemovedEvent(meetingId, memberId));
+            }
+        }
     }
 
     // 추가할 회원이 모두 회의가 속한 프로젝트의 팀원인지 확인. 하나라도 아니면 아무도 추가하지 않는다
