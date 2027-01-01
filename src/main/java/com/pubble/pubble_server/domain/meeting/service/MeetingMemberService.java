@@ -7,6 +7,7 @@ import com.pubble.pubble_server.domain.meeting.dto.MeetingMembersResponse;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.event.MeetingMemberRemovedEvent;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingAccessDeniedException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingHostCannotBeRemovedException;
 import com.pubble.pubble_server.domain.meeting.exception.MeetingHostCannotLeaveException;
@@ -20,6 +21,7 @@ import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
 import com.pubble.pubble_server.domain.project.repository.ProjectMemberRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,6 +45,7 @@ public class MeetingMemberService {
     private final ProjectMemberRepository projectMemberRepository;
     private final MemberRepository memberRepository;
     private final MeetingAccessValidator meetingAccessValidator;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 회의 멤버 목록: 회의 확인 → 회의 멤버 확인 → 회원 이름과 함께 한 번에 조회
     public MeetingMembersResponse getMeetingMembers(Long memberId, Long meetingId) {
@@ -87,6 +90,7 @@ public class MeetingMemberService {
         if (meetingMemberRepository.deleteMember(meetingId, targetMemberId, MeetingRole.MEMBER) == 0) {
             throw new MeetingMemberNotFoundException();
         }
+        eventPublisher.publishEvent(new MeetingMemberRemovedEvent(meetingId, targetMemberId));
     }
 
     // 회의 나가기: 회의 확인 → 회의 멤버 확인 → 방장은 나갈 수 없음 → 내 행 삭제
@@ -102,6 +106,7 @@ public class MeetingMemberService {
         if (meetingMemberRepository.deleteMember(meetingId, memberId, MeetingRole.MEMBER) == 0) {
             throw new MeetingAccessDeniedException();
         }
+        eventPublisher.publishEvent(new MeetingMemberRemovedEvent(meetingId, memberId));
     }
 
     // 추가할 회원이 모두 회의가 속한 프로젝트의 팀원인지 확인. 하나라도 아니면 아무도 추가하지 않는다

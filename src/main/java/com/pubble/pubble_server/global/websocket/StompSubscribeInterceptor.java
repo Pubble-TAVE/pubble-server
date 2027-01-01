@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class StompSubscribeInterceptor implements ChannelInterceptor {
 
-    private static final String ERROR_DESTINATION = "/user/queue/errors";
+    static final String ERROR_DESTINATION = "/user/queue/errors";
     private static final Pattern MEETING_DESTINATION = Pattern.compile("/topic/meetings/(\\d+)");
 
     private final MeetingRepository meetingRepository;
@@ -67,7 +67,7 @@ public class StompSubscribeInterceptor implements ChannelInterceptor {
         meetingAccessValidator.validateMember(meetingId, Long.valueOf(user.getName()));
     }
 
-    private Long parseMeetingId(String destination) {
+    static Long parseMeetingId(String destination) {
         Matcher matcher = MEETING_DESTINATION.matcher(destination == null ? "" : destination);
         if (!matcher.matches()) {
             throw new InvalidDestinationException();

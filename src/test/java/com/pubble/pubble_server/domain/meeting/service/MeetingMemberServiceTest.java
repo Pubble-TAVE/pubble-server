@@ -7,6 +7,7 @@ import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMemberId;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.event.MeetingMemberRemovedEvent;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingRepository;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -37,6 +39,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class MeetingMemberServiceTest {
@@ -58,6 +61,8 @@ class MeetingMemberServiceTest {
     private ProjectMemberRepository projectMemberRepository;
     @Mock
     private MemberRepository memberRepository;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private MeetingMemberService meetingMemberService;
 
@@ -67,7 +72,7 @@ class MeetingMemberServiceTest {
     @BeforeEach
     void setUp() {
         meetingMemberService = new MeetingMemberService(meetingRepository, meetingMemberRepository, projectMemberRepository,
-                memberRepository, new MeetingAccessValidator(meetingMemberRepository));
+                memberRepository, new MeetingAccessValidator(meetingMemberRepository), eventPublisher);
         Project project = withId(Project.create("프로젝트", NOW), PROJECT_ID);
         meeting = withId(Meeting.start(project, "회의", NOW), MEETING_ID);
     }
@@ -307,6 +312,7 @@ class MeetingMemberServiceTest {
 
             assertErrorCode(() -> meetingMemberService.removeMeetingMember(HOST_ID, MEETING_ID, OUTSIDER_ID),
                     ErrorCode.MEETING_MEMBER_NOT_FOUND);
+            verifyNoInteractions(eventPublisher);
         }
 
         @Test
@@ -318,6 +324,7 @@ class MeetingMemberServiceTest {
             meetingMemberService.removeMeetingMember(HOST_ID, MEETING_ID, MEMBER_ID);
 
             verify(meetingMemberRepository).deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER);
+            verify(eventPublisher).publishEvent(new MeetingMemberRemovedEvent(MEETING_ID, MEMBER_ID));
         }
     }
 
@@ -355,6 +362,7 @@ class MeetingMemberServiceTest {
             given(meetingMemberRepository.deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER)).willReturn(0);
 
             assertErrorCode(() -> meetingMemberService.leaveMeeting(MEMBER_ID, MEETING_ID), ErrorCode.MEETING_ACCESS_DENIED);
+            verifyNoInteractions(eventPublisher);
         }
 
         @Test
@@ -366,6 +374,7 @@ class MeetingMemberServiceTest {
             meetingMemberService.leaveMeeting(MEMBER_ID, MEETING_ID);
 
             verify(meetingMemberRepository).deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER);
+            verify(eventPublisher).publishEvent(new MeetingMemberRemovedEvent(MEETING_ID, MEMBER_ID));
         }
     }
 }
