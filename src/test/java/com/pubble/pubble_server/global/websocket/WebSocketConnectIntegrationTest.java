@@ -175,7 +175,7 @@ class WebSocketConnectIntegrationTest {
 
     // 마지막 DISCONNECT의 RECEIPT가 첫 응답이면, 그 전 요청에는 응답이 없었고 연결도 살아 있었다는 뜻이다
     @Test
-    void 인증_후_구독과_전송은_응답_없이_버려지고_연결은_유지된다() throws Exception {
+    void 인증_후_전송은_응답_없이_버려지고_연결은_유지된다() throws Exception {
         List<SimpMessageType> passed = new CopyOnWriteArrayList<>();
         ChannelInterceptor recorder = new ChannelInterceptor() {
             @Override
@@ -188,14 +188,13 @@ class WebSocketConnectIntegrationTest {
         clientInboundChannel.addInterceptor(recorder);
         try (StompTestClient client = connect()) {
             for (String destination : List.of("/topic/meetings/1", "/queue/errors", "/user/queue/errors", "/app/meetings/1/messages", "/unknown")) {
-                client.send("SUBSCRIBE\nid:" + destination + "\ndestination:" + destination + "\n\n\0");
                 client.send("SEND\ndestination:" + destination + "\n\n{}\0");
             }
             client.send("DISCONNECT\nreceipt:last\n\n\0");
 
             assertThat(client.receive()).startsWith("RECEIPT\n").contains("receipt-id:last");
             assertThat(passed).contains(SimpMessageType.CONNECT, SimpMessageType.DISCONNECT)
-                    .doesNotContain(SimpMessageType.SUBSCRIBE, SimpMessageType.MESSAGE);
+                    .doesNotContain(SimpMessageType.MESSAGE);
         } finally {
             clientInboundChannel.removeInterceptor(recorder);
         }

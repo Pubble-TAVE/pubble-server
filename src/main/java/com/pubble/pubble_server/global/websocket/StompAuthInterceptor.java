@@ -53,9 +53,9 @@ public class StompAuthInterceptor implements ChannelInterceptor {
         if (!isAuthenticated(message)) {
             throw new UnauthorizedException();
         }
-        // 임시: 구독 권한 검사(WS-3), 메시지 전송(WS-2)·읽음(WS-4) 처리, 에러 전달(WS-5)이 없어 응답 없이 버린다.
-        // 그대로 전달하면 다른 회의를 구독하거나 브로커 경로로 직접 보낼 수 있다. WS-2~5를 구현할 때 허용할 경로만 연다
-        if (messageType == SimpMessageType.MESSAGE || messageType == SimpMessageType.SUBSCRIBE) {
+        // 임시: 메시지 전송(WS-2)·읽음(WS-4) 처리가 없어 응답 없이 버린다.
+        // 그대로 전달하면 브로커 경로로 직접 보낼 수 있다. WS-2·4를 구현할 때 허용할 경로만 연다
+        if (messageType == SimpMessageType.MESSAGE) {
             return null;
         }
         return message;

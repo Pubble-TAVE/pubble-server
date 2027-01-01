@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
 
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다."),
+    INVALID_DESTINATION(HttpStatus.BAD_REQUEST, "잘못된 구독 경로입니다."),
     NO_FIELDS_TO_UPDATE(HttpStatus.BAD_REQUEST, "수정할 항목이 없습니다."),
     NOT_PROJECT_MEMBER_INCLUDED(HttpStatus.BAD_REQUEST, "프로젝트 팀원이 아닌 회원이 포함되어 있습니다."),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증 정보가 유효하지 않습니다."),

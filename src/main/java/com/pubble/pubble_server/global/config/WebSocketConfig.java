@@ -2,6 +2,7 @@ package com.pubble.pubble_server.global.config;
 
 import com.pubble.pubble_server.global.websocket.StompConnectErrorInterceptor;
 import com.pubble.pubble_server.global.websocket.StompErrorHandler;
+import com.pubble.pubble_server.global.websocket.StompSubscribeInterceptor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,12 +26,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private static final String ORIGIN_FORMAT = "https?://(\\*(\\.[\\w-]+){2,}|[\\w-]+(\\.[\\w-]+)*)(:(\\d+|\\[\\*]))?";
 
     private final StompConnectErrorInterceptor stompConnectErrorInterceptor;
+    private final StompSubscribeInterceptor stompSubscribeInterceptor;
     private final StompErrorHandler stompErrorHandler;
     private final String[] allowedOrigins;
 
-    public WebSocketConfig(StompConnectErrorInterceptor stompConnectErrorInterceptor, StompErrorHandler stompErrorHandler,
+    public WebSocketConfig(StompConnectErrorInterceptor stompConnectErrorInterceptor,
+                           StompSubscribeInterceptor stompSubscribeInterceptor, StompErrorHandler stompErrorHandler,
                            @Value("${websocket.allowed-origins}") String allowedOrigins) {
         this.stompConnectErrorInterceptor = stompConnectErrorInterceptor;
+        this.stompSubscribeInterceptor = stompSubscribeInterceptor;
         this.stompErrorHandler = stompErrorHandler;
         this.allowedOrigins = StringUtils.tokenizeToStringArray(allowedOrigins, ",");
         // 와일드카드를 넓게 쓰면 모르는 사이트까지 허용되므로, 정한 형식이 아니면 서버를 시작하지 않는다
@@ -59,7 +63,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(stompConnectErrorInterceptor);
+        registration.interceptors(stompConnectErrorInterceptor, stompSubscribeInterceptor);
     }
 
     // Spring이 만드는 스케줄러를 주입받으면 이 설정과 순환 참조가 생겨 따로 둔다

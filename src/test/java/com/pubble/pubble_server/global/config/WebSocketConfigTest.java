@@ -45,13 +45,13 @@ class WebSocketConfigTest {
             "https://*.com", "https://*.kr", "*pubble*", "https://pubble.*", "https://*pubble.kr", "https://a.*.pubble.kr", "*://pubble.kr",
             "https://pubble.kr, *", "pubble.kr", "https://pubble.kr/", "https://pubble.kr/app", "null", "http://localhost:[8080,8081]"})
     void 여러_사이트를_허용하거나_형식이_잘못된_값이면_서버를_시작하지_않는다(String allowedOrigins) {
-        assertThatThrownBy(() -> new WebSocketConfig(null, null, allowedOrigins))
+        assertThatThrownBy(() -> new WebSocketConfig(null, null, null, allowedOrigins))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("WEBSOCKET_ALLOWED_ORIGINS");
     }
 
     private void register(String allowedOrigins) {
         given(registry.addEndpoint("/ws")).willReturn(endpoint);
-        new WebSocketConfig(null, null, allowedOrigins).registerStompEndpoints(registry);
+        new WebSocketConfig(null, null, null, allowedOrigins).registerStompEndpoints(registry);
     }
 }
