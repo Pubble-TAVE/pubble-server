@@ -1,6 +1,6 @@
 package com.pubble.pubble_server.global.config;
 
-import com.pubble.pubble_server.global.websocket.StompAuthInterceptor;
+import com.pubble.pubble_server.global.websocket.StompConnectErrorInterceptor;
 import com.pubble.pubble_server.global.websocket.StompErrorHandler;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -24,13 +24,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     // 허용 형식: 정확한 주소(https://a.kr), 특정 도메인의 하위 주소(https://*.a.kr), 포트만 자유로운 주소(http://localhost:[*])
     private static final String ORIGIN_FORMAT = "https?://(\\*(\\.[\\w-]+){2,}|[\\w-]+(\\.[\\w-]+)*)(:(\\d+|\\[\\*]))?";
 
-    private final StompAuthInterceptor stompAuthInterceptor;
+    private final StompConnectErrorInterceptor stompConnectErrorInterceptor;
     private final StompErrorHandler stompErrorHandler;
     private final String[] allowedOrigins;
 
-    public WebSocketConfig(StompAuthInterceptor stompAuthInterceptor, StompErrorHandler stompErrorHandler,
+    public WebSocketConfig(StompConnectErrorInterceptor stompConnectErrorInterceptor, StompErrorHandler stompErrorHandler,
                            @Value("${websocket.allowed-origins}") String allowedOrigins) {
-        this.stompAuthInterceptor = stompAuthInterceptor;
+        this.stompConnectErrorInterceptor = stompConnectErrorInterceptor;
         this.stompErrorHandler = stompErrorHandler;
         this.allowedOrigins = StringUtils.tokenizeToStringArray(allowedOrigins, ",");
         // 와일드카드를 넓게 쓰면 모르는 사이트까지 허용되므로, 정한 형식이 아니면 서버를 시작하지 않는다
@@ -44,6 +44,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws").setAllowedOriginPatterns(allowedOrigins);
         registry.setErrorHandler(stompErrorHandler);
+        // 에러 경로 구독이 등록된 뒤 다음 구독을 처리하도록, 같은 연결의 요청은 받은 순서대로 하나씩 처리한다
+        registry.setPreserveReceiveOrder(true);
     }
 
     @Override
@@ -57,7 +59,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(stompAuthInterceptor);
+        registration.interceptors(stompConnectErrorInterceptor);
     }
 
     // Spring이 만드는 스케줄러를 주입받으면 이 설정과 순환 참조가 생겨 따로 둔다
