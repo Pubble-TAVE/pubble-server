@@ -6,7 +6,7 @@ import com.pubble.pubble_server.domain.member.entity.Member;
 import com.pubble.pubble_server.domain.member.repository.MemberRepository;
 import com.pubble.pubble_server.domain.message.dto.ReadMessageRequest;
 import com.pubble.pubble_server.domain.message.dto.SendMessageRequest;
-import com.pubble.pubble_server.domain.message.event.MessageSentEvent;
+import com.pubble.pubble_server.domain.message.event.MessageCreatedEvent;
 import com.pubble.pubble_server.domain.message.service.MessageService;
 import com.pubble.pubble_server.domain.project.entity.Project;
 import com.pubble.pubble_server.domain.project.entity.ProjectMember;
@@ -31,6 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -54,14 +55,14 @@ class MessageIntegrationTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 31, 14, 0, 0);
 
-    // EVENT 담당이 만들 리스너처럼, 저장이 확정된 뒤의 이벤트만 받는다
+    // MessageCreatedEventListener처럼, 저장이 확정된 뒤의 이벤트만 받는다
     @TestConfiguration
     static class EventRecorder {
 
-        final List<MessageSentEvent> events = new CopyOnWriteArrayList<>();
+        final List<MessageCreatedEvent> events = new CopyOnWriteArrayList<>();
 
         @TransactionalEventListener
-        void record(MessageSentEvent event) {
+        void record(MessageCreatedEvent event) {
             events.add(event);
         }
     }
@@ -114,8 +115,9 @@ class MessageIntegrationTest {
                 .containsEntry("sender_type", "MEMBER").containsEntry("sender_member_id", memberId)
                 .containsEntry("message_type", "TEXT").containsEntry("agenda_id", agendaId)
                 .containsEntry("reply_to_message_id", null).containsEntry("metadata_json", null);
-        assertThat(recorder.events.get(0)).isEqualTo(new MessageSentEvent((Long) row.get("id"), meetingId, agendaId, memberId,
-                "c1", "안녕하세요", null, (LocalDateTime) row.get("c_date")));
+        assertThat(recorder.events.get(0)).isEqualTo(new MessageCreatedEvent(meetingId, agendaId,
+                new MessageCreatedEvent.MessageSnapshot((Long) row.get("id"), "MEMBER", memberId, "TEXT", "안녕하세요", null,
+                        ((LocalDateTime) row.get("c_date")).atZone(ZoneId.of("Asia/Seoul")).toOffsetDateTime()), "c1"));
     }
 
     @Test
@@ -144,7 +146,7 @@ class MessageIntegrationTest {
             Thread.sleep(300);
         }
 
-        assertThat(recorder.events).extracting(MessageSentEvent::clientMessageId).containsExactly("ok");
+        assertThat(recorder.events).extracting(MessageCreatedEvent::clientMessageId).containsExactly("ok");
         assertThat(messageCount()).isEqualTo(1);
     }
 
@@ -239,7 +241,7 @@ class MessageIntegrationTest {
 
     private Long send(String clientMessageId, Long replyTo) {
         messageService.sendMessage(memberId, meetingId, new SendMessageRequest(clientMessageId, "안녕", replyTo));
-        return recorder.events.get(recorder.events.size() - 1).messageId();
+        return recorder.events.get(recorder.events.size() - 1).message().messageId();
     }
 
     private void read(Long messageId) {

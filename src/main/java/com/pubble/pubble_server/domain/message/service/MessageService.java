@@ -4,6 +4,7 @@ import com.pubble.pubble_server.domain.agenda.entity.Agenda;
 import com.pubble.pubble_server.domain.agenda.entity.AgendaStatus;
 import com.pubble.pubble_server.domain.agenda.repository.AgendaRepository;
 import com.pubble.pubble_server.domain.meeting.entity.Meeting;
+import com.pubble.pubble_server.domain.meeting.exception.MeetingNotFoundException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingRepository;
 import com.pubble.pubble_server.domain.meeting.service.MeetingAccessValidator;
@@ -11,20 +12,19 @@ import com.pubble.pubble_server.domain.member.repository.MemberRepository;
 import com.pubble.pubble_server.domain.message.dto.ReadMessageRequest;
 import com.pubble.pubble_server.domain.message.dto.SendMessageRequest;
 import com.pubble.pubble_server.domain.message.entity.Message;
-import com.pubble.pubble_server.domain.message.event.MessageSentEvent;
+import com.pubble.pubble_server.domain.message.event.MessageCreatedEvent;
 import com.pubble.pubble_server.domain.message.exception.MeetingNotInProgressException;
 import com.pubble.pubble_server.domain.message.exception.MessageNotFoundException;
 import com.pubble.pubble_server.domain.message.exception.ReplyTargetNotFoundException;
 import com.pubble.pubble_server.domain.message.repository.MessageRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cglib.core.Local;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -48,6 +48,24 @@ public class MessageService {
                 messageRepository.findByIdAndMeeting_Id(replyToMessageId, meetingId).orElseThrow(ReplyTargetNotFoundException::new);
     }
 
+    // 저장한 메시지를 구독자에게 보낼 이벤트로 바꾼다
+    private MessageCreatedEvent toCreatedEvent(Message message) {
+        return new MessageCreatedEvent(
+                message.getMeeting().getId(),
+                message.getAgenda() == null ? null : message.getAgenda().getId(),
+                new MessageCreatedEvent.MessageSnapshot(
+                        message.getId(),
+                        message.getSenderType().name(),
+                        message.getSender().getId(),
+                        message.getMessageType().name(),
+                        message.getContent(),
+                        message.getReplyTo() == null ? null : message.getReplyTo().getId(),
+                        message.getCreatedAt().atZone(ZoneId.of("Asia/Seoul")).toOffsetDateTime()
+                ),
+                message.getClientMessageId()
+        );
+    }
+
     // 초 단위 맞추기
     private LocalDateTime now() {
         return
@@ -58,7 +76,7 @@ public class MessageService {
     @Transactional
     public void sendMessage(Long memberId, Long meetingId, SendMessageRequest request) {
         // 1. 회의 존재 유무
-        Meeting meeting = meetingRepository.findByIdAndDeletedAtIsNull(meetingId).orElseThrow(MeetingNotInProgressException::new);
+        Meeting meeting = meetingRepository.findActiveByIdForUpdate(meetingId).orElseThrow(MeetingNotFoundException::new);
 
         // 2. 이 회의의 멤버인지 여부
         meetingAccessValidator.validateMember(meetingId, memberId);
@@ -81,14 +99,13 @@ public class MessageService {
         Message message = messageRepository.save(Message.text(meeting, agenda, memberRepository.getReferenceById(memberId), replyTo, request.clientMessageId(), request.content(), now()));
 
         // 7. 알림
-        eventPublisher.publishEvent(MessageSentEvent.from(message));
+        eventPublisher.publishEvent(toCreatedEvent(message));
     }
 
     @Transactional
     public void readMessage(Long memberId, Long meetingId, ReadMessageRequest request) {
         // 1. 회의 존재 유무
-        Meeting meeting = meetingRepository.findByIdAndDeletedAtIsNull(meetingId).orElseThrow(MeetingNotInProgressException::new);
-
+        meetingRepository.findByIdAndDeletedAtIsNull(meetingId).orElseThrow(MeetingNotFoundException::new);
         // 2. 이 회의의 멤버인지 여부
         meetingAccessValidator.validateMember(meetingId, memberId);
 
@@ -98,6 +115,6 @@ public class MessageService {
         }
 
         // 4. 더 뒤의 메시지일 때만 읽음 위치 옮기기
-        meetingMemberRepository.advanceLastReadMessageId(meetingId, memberId, request.lastReadMessageId());;
+        meetingMemberRepository.advanceLastReadMessageId(meetingId, memberId, request.lastReadMessageId());
     }
 }
