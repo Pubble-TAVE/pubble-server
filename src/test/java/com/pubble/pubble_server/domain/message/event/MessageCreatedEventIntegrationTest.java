@@ -3,9 +3,11 @@ package com.pubble.pubble_server.domain.message.event;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pubble.pubble_server.global.config.WebSocketConfig;
+import com.pubble.pubble_server.global.websocket.MeetingSubscriptionManager;
 import com.pubble.pubble_server.global.websocket.MeetingWebSocketEventPublisher;
-import com.pubble.pubble_server.global.websocket.StompAuthInterceptor;
+import com.pubble.pubble_server.global.websocket.StompConnectErrorInterceptor;
 import com.pubble.pubble_server.global.websocket.StompErrorHandler;
+import com.pubble.pubble_server.global.websocket.StompSubscribeInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -149,8 +151,18 @@ class MessageCreatedEventIntegrationTest {
         }
 
         @Bean
-        StompAuthInterceptor stompAuthInterceptor() {
-            return mock(StompAuthInterceptor.class);
+        StompConnectErrorInterceptor stompConnectErrorInterceptor() {
+            return mock(StompConnectErrorInterceptor.class);
+        }
+
+        @Bean
+        StompSubscribeInterceptor stompSubscribeInterceptor() {
+            return mock(StompSubscribeInterceptor.class);
+        }
+
+        @Bean
+        MeetingSubscriptionManager meetingSubscriptionManager() {
+            return mock(MeetingSubscriptionManager.class);
         }
 
         @Bean

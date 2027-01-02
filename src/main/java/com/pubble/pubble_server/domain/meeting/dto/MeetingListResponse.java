@@ -25,7 +25,7 @@ public record MeetingListResponse(
             CurrentAgenda currentAgenda
     ) {
 
-        // 임시: 메시지 기능 구현 전이라 unreadCount는 null. 메시지 구현 시 last_read_message_id 기준으로 계산
+        // 임시: 안 읽은 수 계산이 미구현이라 unreadCount는 null. last_read_message_id 기준으로 계산 예정
         public static MeetingSummary of(Meeting meeting, Long hostMemberId, Agenda currentAgenda) {
             return new MeetingSummary(
                     meeting.getId(),

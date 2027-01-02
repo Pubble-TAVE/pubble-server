@@ -142,7 +142,7 @@ class MessageIntegrationTest {
             client.send(sendFrame("messages", "{\"clientMessageId\":\"ok\",\"content\":\"" + "가".repeat(1000) + "\"}"));
 
             await().atMost(10, TimeUnit.SECONDS).until(() -> !recorder.events.isEmpty());
-            // 두 요청은 다른 스레드에서 처리될 수 있어, 먼저 보낸 요청도 끝날 시간을 준다
+            // 같은 연결의 요청은 순서대로 처리되지만, 잘못된 요청의 이벤트가 늦게라도 오지 않는지 잠시 더 기다려 확인한다
             Thread.sleep(300);
         }
 

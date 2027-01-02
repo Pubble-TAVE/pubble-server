@@ -7,6 +7,7 @@ import com.pubble.pubble_server.domain.meeting.entity.Meeting;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMember;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingMemberId;
 import com.pubble.pubble_server.domain.meeting.entity.MeetingRole;
+import com.pubble.pubble_server.domain.meeting.event.MeetingMemberRemovedEvent;
 import com.pubble.pubble_server.domain.meeting.exception.NotProjectMemberIncludedException;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingMemberRepository;
 import com.pubble.pubble_server.domain.meeting.repository.MeetingRepository;
@@ -20,8 +21,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -34,9 +37,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class MeetingMemberServiceTest {
@@ -58,6 +64,8 @@ class MeetingMemberServiceTest {
     private ProjectMemberRepository projectMemberRepository;
     @Mock
     private MemberRepository memberRepository;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private MeetingMemberService meetingMemberService;
 
@@ -67,7 +75,7 @@ class MeetingMemberServiceTest {
     @BeforeEach
     void setUp() {
         meetingMemberService = new MeetingMemberService(meetingRepository, meetingMemberRepository, projectMemberRepository,
-                memberRepository, new MeetingAccessValidator(meetingMemberRepository));
+                memberRepository, new MeetingAccessValidator(meetingMemberRepository), eventPublisher);
         Project project = withId(Project.create("프로젝트", NOW), PROJECT_ID);
         meeting = withId(Meeting.start(project, "회의", NOW), MEETING_ID);
     }
@@ -307,6 +315,7 @@ class MeetingMemberServiceTest {
 
             assertErrorCode(() -> meetingMemberService.removeMeetingMember(HOST_ID, MEETING_ID, OUTSIDER_ID),
                     ErrorCode.MEETING_MEMBER_NOT_FOUND);
+            verifyNoInteractions(eventPublisher);
         }
 
         @Test
@@ -318,6 +327,7 @@ class MeetingMemberServiceTest {
             meetingMemberService.removeMeetingMember(HOST_ID, MEETING_ID, MEMBER_ID);
 
             verify(meetingMemberRepository).deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER);
+            verify(eventPublisher).publishEvent(new MeetingMemberRemovedEvent(MEETING_ID, MEMBER_ID));
         }
     }
 
@@ -355,6 +365,7 @@ class MeetingMemberServiceTest {
             given(meetingMemberRepository.deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER)).willReturn(0);
 
             assertErrorCode(() -> meetingMemberService.leaveMeeting(MEMBER_ID, MEETING_ID), ErrorCode.MEETING_ACCESS_DENIED);
+            verifyNoInteractions(eventPublisher);
         }
 
         @Test
@@ -366,6 +377,30 @@ class MeetingMemberServiceTest {
             meetingMemberService.leaveMeeting(MEMBER_ID, MEETING_ID);
 
             verify(meetingMemberRepository).deleteMember(MEETING_ID, MEMBER_ID, MeetingRole.MEMBER);
+            verify(eventPublisher).publishEvent(new MeetingMemberRemovedEvent(MEETING_ID, MEMBER_ID));
+        }
+    }
+
+    @Nested
+    class 프로젝트에서_빠진_회원의_회의_제거 {
+
+        @Test
+        void 조회한_순서대로_삭제하고_실제로_삭제한_회의만_이벤트를_발행한다() {
+            given(meetingMemberRepository.findActiveMeetingIdsInProject(PROJECT_ID, MEMBER_ID, MeetingRole.MEMBER))
+                    .willReturn(List.of(21L, 22L, 23L));
+            given(meetingMemberRepository.deleteMember(21L, MEMBER_ID, MeetingRole.MEMBER)).willReturn(1);
+            given(meetingMemberRepository.deleteMember(22L, MEMBER_ID, MeetingRole.MEMBER)).willReturn(0);
+            given(meetingMemberRepository.deleteMember(23L, MEMBER_ID, MeetingRole.MEMBER)).willReturn(1);
+
+            meetingMemberService.removeMemberFromProjectMeetings(PROJECT_ID, MEMBER_ID);
+
+            InOrder inOrder = inOrder(meetingMemberRepository);
+            inOrder.verify(meetingMemberRepository).deleteMember(21L, MEMBER_ID, MeetingRole.MEMBER);
+            inOrder.verify(meetingMemberRepository).deleteMember(22L, MEMBER_ID, MeetingRole.MEMBER);
+            inOrder.verify(meetingMemberRepository).deleteMember(23L, MEMBER_ID, MeetingRole.MEMBER);
+            verify(eventPublisher).publishEvent(new MeetingMemberRemovedEvent(21L, MEMBER_ID));
+            verify(eventPublisher).publishEvent(new MeetingMemberRemovedEvent(23L, MEMBER_ID));
+            verifyNoMoreInteractions(eventPublisher);
         }
     }
 }

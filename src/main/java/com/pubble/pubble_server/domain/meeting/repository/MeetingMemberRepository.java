@@ -30,6 +30,19 @@ public interface MeetingMemberRepository extends JpaRepository<MeetingMember, Me
             """)
     List<MeetingMember> findAllWithMemberByMeetingId(@Param("meetingId") Long meetingId);
 
+    // 프로젝트의 삭제되지 않은 회의(종료된 회의 포함) 중 회원이 해당 역할로 속한 회의 ID. 락 순서가 엇갈리지 않도록 ID 오름차순
+    @Query("""
+            select mm.id.meetingId from MeetingMember mm
+            join mm.meeting m
+            where m.project.id = :projectId
+              and mm.id.memberId = :memberId
+              and mm.role = :role
+              and m.deletedAt is null
+            order by mm.id.meetingId
+            """)
+    List<Long> findActiveMeetingIdsInProject(@Param("projectId") Long projectId, @Param("memberId") Long memberId,
+                                             @Param("role") MeetingRole role);
+
     // 회의 멤버(MEMBER) 추가. 이미 행이 있으면(동시 요청으로 PK가 겹친 경우 포함) 무시하고 0을 반환한다
     // 예외 없이 처리해 트랜잭션이 rollback-only가 되지 않게 한다. IGNORE는 다른 오류(FK 등)도 무시하므로 호출 전에 회의·회원을 검증한다
     @Modifying

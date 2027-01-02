@@ -82,7 +82,7 @@ public class StompErrorHandler extends StompSubProtocolErrorHandler {
     }
 
     // REST의 UNAUTHORIZED 문구와 달라 WebSocket 명세 문구로 바꾼다
-    private String resolveMessage(ErrorCode errorCode) {
+    static String resolveMessage(ErrorCode errorCode) {
         return errorCode == ErrorCode.UNAUTHORIZED ? UNAUTHORIZED_MESSAGE : errorCode.getMessage();
     }
 

@@ -59,10 +59,6 @@ public class StompAuthInterceptor implements ChannelInterceptor {
         if (messageType == SimpMessageType.MESSAGE && !isAllowedSend(message)) {
             return null;
         }
-        // 임시: 구독 권한 검사(WS-3)와 에러 전달(WS-5)이 없어 응답 없이 버린다. 그대로 전달하면 다른 회의를 구독할 수 있다
-        if (messageType == SimpMessageType.SUBSCRIBE) {
-            return null;
-        }
         return message;
     }
 
