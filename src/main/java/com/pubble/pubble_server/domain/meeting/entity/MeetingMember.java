@@ -40,7 +40,7 @@ public class MeetingMember {
     @JoinColumn(name = "member_id")
     private Member member;
 
-    // 임시: 메시지 엔티티가 아직 없어 ID 값만 매핑. 메시지 구현 시 연관관계로 변경 검토
+    // 임시: ID 값만 매핑. 메시지 엔티티와의 연관관계로 변경 검토
     @Column(name = "last_read_message_id")
     private Long lastReadMessageId;
 

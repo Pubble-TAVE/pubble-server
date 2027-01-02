@@ -49,7 +49,7 @@ public class WebSocketExceptionHandler {
         reject(message, ErrorCode.INVALID_REQUEST, e, errors.isEmpty() ? null : errors);
     }
 
-    // 읽을 수 없는 본문, 숫자가 아닌 경로의 회의 ID
+    // 읽을 수 없는 본문, Long 범위를 넘는 경로의 회의 ID. 숫자가 아닌 ID는 StompAuthInterceptor가 먼저 막는다
     @MessageExceptionHandler({MessageConversionException.class, ConversionFailedException.class})
     public void handleInvalidRequest(Exception e, Message<?> message) {
         reject(message, ErrorCode.INVALID_REQUEST, e, null);

@@ -50,7 +50,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 // 메시지 전송(WS-2)·읽음(WS-4) 처리 중 생긴 실패가 에러 경로(WS-5)로 가는지 검증
-// SEND가 아직 막혀 있어, 실제 연결의 메시지를 Spring 메시지 처리기에 직접 넣고 테스트 전용 컨트롤러로 실패를 일으킨다
+// 원하는 실패를 일으키려고 테스트 전용 컨트롤러를 쓴다. 허용된 SEND 경로가 아니라서 메시지를 Spring 메시지 처리기에 직접 넣는다
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "websocket.allowed-origins=http://localhost:[*]")
 @Import({TestcontainersConfiguration.class, WebSocketMessageErrorIntegrationTest.FailingController.class})
@@ -60,7 +60,7 @@ class WebSocketMessageErrorIntegrationTest {
     private static final String SEND = "/app/test-meetings/2/messages";
     private static final String READ = "/app/test-meetings/2/read";
 
-    // 실제 메시지 컨트롤러가 생겨도 경로가 겹치지 않도록 test-meetings를 쓴다
+    // 실제 메시지 컨트롤러와 경로가 겹치지 않도록 test-meetings를 쓴다
     @Controller
     static class FailingController {
 
