@@ -45,4 +45,15 @@ public interface MeetingMemberRepository extends JpaRepository<MeetingMember, Me
     @Modifying(clearAutomatically = true)
     @Query("delete from MeetingMember mm where mm.id.meetingId = :meetingId and mm.id.memberId = :memberId and mm.role = :role")
     int deleteMember(@Param("meetingId") Long meetingId, @Param("memberId") Long memberId, @Param("role") MeetingRole role);
+
+
+    // 읽음 위치를 앞으로만 옮긴다. 요청이 뒤바뀌어 도착하거나 여러 탭에서 겹쳐도 되돌아가지 않도록 DB에서 비교하며 수정한다
+    @Modifying(clearAutomatically = true)
+    @Query("""
+                        update MeetingMember mm set mm.lastReadMessageId = :messageId
+                        where mm.id.meetingId = :meetingId and mm.id.memberId = :memberId
+                        and (mm.lastReadMessageId is null or mm.lastReadMessageId < :messageId)
+            """)
+    int advanceLastReadMessageId(@Param("meetingId") Long meetingId, @Param("memberId") Long memberId, @Param("messageId") Long messageId);
+
 }

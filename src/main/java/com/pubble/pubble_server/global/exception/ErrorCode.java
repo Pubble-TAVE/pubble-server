@@ -33,8 +33,12 @@ public enum ErrorCode {
     MEETING_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회의 멤버를 찾을 수 없습니다."),
     MEETING_ALREADY_COMPLETED(HttpStatus.CONFLICT, "종료된 회의는 수정할 수 없습니다."),
     MEETING_HAS_ACTIVE_AGENDA(HttpStatus.CONFLICT, "진행 중인 안건을 먼저 종료해 주세요."),
+    MEETING_NOT_IN_PROGRESS(HttpStatus.CONFLICT, "진행 중인 회의가 아닙니다."),
     MEETING_HOST_CANNOT_BE_REMOVED(HttpStatus.CONFLICT, "회의 방장은 내보낼 수 없습니다."),
     MEETING_HOST_CANNOT_LEAVE(HttpStatus.CONFLICT, "회의 방장은 회의를 나갈 수 없습니다."),
+
+    REPLY_TARGET_NOT_FOUND(HttpStatus.BAD_REQUEST, "답장할 메시지를 찾을 수 없습니다."),
+    MESSAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "메시지를 찾을 수 없습니다."),
 
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
 
