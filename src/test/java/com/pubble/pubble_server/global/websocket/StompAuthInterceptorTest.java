@@ -226,10 +226,10 @@ class StompAuthInterceptorTest {
 
     @ParameterizedTest
     @CsvSource({
-            "SEND, /app/meetings/1/messages", "SEND, /app/meetings/1/read", "SEND, /topic/meetings/1", "SEND, /queue/errors",
+            "SEND, /app/meetings/1", "SEND, /app/meetings/abc/messages", "SEND, /topic/meetings/1", "SEND, /queue/errors",
             "SEND, /user/7/queue/errors", "SEND, /unknown", "MESSAGE, /topic/meetings/1"
     })
-    void 인증_후의_전송은_오류_없이_전달만_막는다(String command, String destination) {
+    void 인증_후의_허용되지_않은_전송은_오류_없이_전달만_막는다(String command, String destination) {
         connect();
 
         boolean sent = send(command + "\nid:1\ndestination:" + destination + "\n\n\0");
@@ -245,6 +245,15 @@ class StompAuthInterceptorTest {
         connect();
 
         assertThat(send("SUBSCRIBE\nid:1\ndestination:/topic/meetings/1\n\n\0")).isTrue();
+        assertThat(delivered).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/app/meetings/1/messages", "/app/meetings/1/read"})
+    void 인증_후의_메시지_전송과_읽음은_전달한다(String destination) {
+        connect();
+
+        assertThat(send("SEND\ndestination:" + destination + "\n\n{}\0")).isTrue();
         assertThat(delivered).hasSize(1);
     }
 

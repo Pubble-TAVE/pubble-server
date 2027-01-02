@@ -187,7 +187,7 @@ class WebSocketConnectIntegrationTest {
         // 인증 인터셉터 뒤에 붙어, 브로커와 핸들러로 실제 넘어간 요청만 기록한다
         clientInboundChannel.addInterceptor(recorder);
         try (StompTestClient client = connect()) {
-            for (String destination : List.of("/topic/meetings/1", "/queue/errors", "/user/queue/errors", "/app/meetings/1/messages", "/unknown")) {
+            for (String destination : List.of("/topic/meetings/1", "/queue/errors", "/user/queue/errors", "/app/meetings/1", "/unknown")) {
                 client.send("SEND\ndestination:" + destination + "\n\n{}\0");
             }
             client.send("DISCONNECT\nreceipt:last\n\n\0");
